@@ -1,0 +1,33 @@
+# OS generated files
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Editor / IDE directories
+.vscode/
+.idea/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+
+# Logs & temp files
+*.log
+*.tmp
+*.temp
+
+# Environment variables & secrets
+.env
+.env.local
+.env.*.local
+
+# Common build / dependency directories
+node_modules/
+dist/
+build/
+out/
+__pycache__/
+.venv/
+venv/
+bin/
+obj/
