@@ -1,0 +1,267 @@
+import { z } from 'zod';
+
+export const GameModeSchema = z.enum(['jeopardy', 'scale', 'weakest_link']);
+export type GameMode = z.infer<typeof GameModeSchema>;
+
+export const MediaTypeSchema = z.enum(['image', 'audio', 'video']);
+export type MediaType = z.infer<typeof MediaTypeSchema>;
+
+export const MediaAssetRefSchema = z.object({
+  id: z.string().min(1),
+  fileName: z.string().min(1),
+  originalName: z.string().min(1),
+  mimeType: z.string().min(1),
+  mediaType: MediaTypeSchema,
+  byteSize: z.number().int().nonnegative(),
+  createdAt: z.string().optional()
+});
+export type MediaAssetRef = z.infer<typeof MediaAssetRefSchema>;
+
+export function getMediaAssetUrl(fileName: string): string {
+  return `media://asset/${encodeURIComponent(fileName)}`;
+}
+
+// ---------------------------------------------------------------------------
+// 1. Jeopardy
+// ---------------------------------------------------------------------------
+export const JeopardyClueSchema = z.object({
+  id: z.string().min(1),
+  points: z.number().int(),
+  promptText: z.string(),
+  promptMediaId: z.string().nullable().optional(),
+  answerText: z.string(),
+  answerMediaId: z.string().nullable().optional(),
+  moderatorNotes: z.string().optional(),
+  isBonus: z.boolean().optional()
+});
+export type JeopardyClue = z.infer<typeof JeopardyClueSchema>;
+
+export const JeopardyCategorySchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  clues: z.array(JeopardyClueSchema)
+});
+export type JeopardyCategory = z.infer<typeof JeopardyCategorySchema>;
+
+export const JeopardyQuizDataSchema = z.object({
+  mode: z.literal('jeopardy'),
+  settings: z.object({
+    deductOnWrong: z.boolean().default(true),
+    timerSeconds: z.number().int().positive().nullable().default(null)
+  }),
+  categories: z.array(JeopardyCategorySchema)
+});
+export type JeopardyQuizData = z.infer<typeof JeopardyQuizDataSchema>;
+
+// ---------------------------------------------------------------------------
+// 2. Höher oder Tiefer — Einordnen (Scale)
+// ---------------------------------------------------------------------------
+export const ScaleItemSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  numericValue: z.number(),
+  displayValue: z.string().optional(),
+  mediaId: z.string().nullable().optional(),
+  isStartingAnchor: z.boolean().optional()
+});
+export type ScaleItem = z.infer<typeof ScaleItemSchema>;
+
+export const ScaleRoundSchema = z.object({
+  id: z.string().min(1),
+  title: z.string().min(1),
+  topLabel: z.string().min(1),
+  bottomLabel: z.string().min(1),
+  unit: z.string().optional(),
+  items: z.array(ScaleItemSchema)
+});
+export type ScaleRound = z.infer<typeof ScaleRoundSchema>;
+
+export const ScaleQuizDataSchema = z.object({
+  mode: z.literal('scale'),
+  rounds: z.array(ScaleRoundSchema)
+});
+export type ScaleQuizData = z.infer<typeof ScaleQuizDataSchema>;
+
+// ---------------------------------------------------------------------------
+// 3. Der Dümmste fliegt (Weakest Link)
+// ---------------------------------------------------------------------------
+export const WeakestLinkQuestionSchema = z.object({
+  id: z.string().min(1),
+  promptText: z.string().min(1),
+  promptMediaId: z.string().nullable().optional(),
+  answerText: z.string().min(1),
+  answerMediaId: z.string().nullable().optional(),
+  category: z.string().optional(),
+  moderatorNotes: z.string().optional()
+});
+export type WeakestLinkQuestion = z.infer<typeof WeakestLinkQuestionSchema>;
+
+export const WeakestLinkQuizDataSchema = z.object({
+  mode: z.literal('weakest_link'),
+  settings: z.object({
+    defaultLives: z.number().int().min(1).max(10).default(3),
+    roundDurationSeconds: z.number().int().positive().nullable().default(120),
+    shuffleQuestions: z.boolean().default(false)
+  }),
+  questions: z.array(WeakestLinkQuestionSchema)
+});
+export type WeakestLinkQuizData = z.infer<typeof WeakestLinkQuizDataSchema>;
+
+// ---------------------------------------------------------------------------
+// Polymorphic Quiz Config & Document
+// ---------------------------------------------------------------------------
+export const QuizConfigSchema = z.discriminatedUnion('mode', [
+  JeopardyQuizDataSchema,
+  ScaleQuizDataSchema,
+  WeakestLinkQuizDataSchema
+]);
+export type QuizConfig = z.infer<typeof QuizConfigSchema>;
+
+export const UpsertQuizInputSchema = z.object({
+  id: z.string().optional(),
+  title: z.string().min(1, 'Titel darf nicht leer sein'),
+  description: z.string().default(''),
+  author: z.string().default(''),
+  coverMediaId: z.string().nullable().optional(),
+  config: QuizConfigSchema
+});
+export type UpsertQuizInput = z.infer<typeof UpsertQuizInputSchema>;
+
+export interface QuizSummary {
+  id: string;
+  title: string;
+  description: string;
+  author: string;
+  gameMode: GameMode;
+  coverMedia: MediaAssetRef | null;
+  questionCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface QuizDocument extends QuizSummary {
+  coverMediaId: string | null;
+  config: QuizConfig;
+  mediaMap: Record<string, MediaAssetRef>;
+}
+
+// ---------------------------------------------------------------------------
+// Players & Match History
+// ---------------------------------------------------------------------------
+export const SavedPlayerSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  color: z.string().min(1),
+  avatar: z.string().min(1),
+  createdAt: z.string()
+});
+export type SavedPlayer = z.infer<typeof SavedPlayerSchema>;
+
+export const UpsertPlayerInputSchema = z.object({
+  id: z.string().optional(),
+  name: z.string().min(1),
+  color: z.string().min(1),
+  avatar: z.string().min(1)
+});
+export type UpsertPlayerInput = z.infer<typeof UpsertPlayerInputSchema>;
+
+export interface MatchPlayerResult {
+  name: string;
+  avatar: string;
+  color: string;
+  score: number;
+  lives: number;
+  eliminated: boolean;
+  rank: number;
+}
+
+export interface MatchHistoryRecord {
+  id: string;
+  quizId: string | null;
+  quizTitle: string;
+  gameMode: GameMode;
+  winnerName: string | null;
+  results: MatchPlayerResult[];
+  playedAt: string;
+}
+
+// ---------------------------------------------------------------------------
+// .sqz Shareable Quiz Package Schemas
+// ---------------------------------------------------------------------------
+export const SqzManifestSchema = z.object({
+  format: z.literal('samils-quiz-pack'),
+  schemaVersion: z.literal(1),
+  appVersion: z.string(),
+  exportedAt: z.string(),
+  gameMode: GameModeSchema,
+  title: z.string()
+});
+export type SqzManifest = z.infer<typeof SqzManifestSchema>;
+
+export const SqzQuizPayloadSchema = z.object({
+  title: z.string().min(1),
+  description: z.string().default(''),
+  author: z.string().default(''),
+  coverMediaId: z.string().nullable().optional(),
+  config: QuizConfigSchema,
+  assets: z.array(MediaAssetRefSchema)
+});
+export type SqzQuizPayload = z.infer<typeof SqzQuizPayloadSchema>;
+
+// ---------------------------------------------------------------------------
+// Helpers for Media Extraction & Item Counting
+// ---------------------------------------------------------------------------
+export function extractQuizMediaIds(
+  config: QuizConfig,
+  coverMediaId?: string | null
+): string[] {
+  const ids = new Set<string>();
+  if (coverMediaId) ids.add(coverMediaId);
+
+  if (config.mode === 'jeopardy') {
+    for (const cat of config.categories) {
+      for (const clue of cat.clues) {
+        if (clue.promptMediaId) ids.add(clue.promptMediaId);
+        if (clue.answerMediaId) ids.add(clue.answerMediaId);
+      }
+    }
+  } else if (config.mode === 'scale') {
+    for (const round of config.rounds) {
+      for (const item of round.items) {
+        if (item.mediaId) ids.add(item.mediaId);
+      }
+    }
+  } else if (config.mode === 'weakest_link') {
+    for (const q of config.questions) {
+      if (q.promptMediaId) ids.add(q.promptMediaId);
+      if (q.answerMediaId) ids.add(q.answerMediaId);
+    }
+  }
+
+  return Array.from(ids);
+}
+
+export function countQuizQuestions(config: QuizConfig): number {
+  if (config.mode === 'jeopardy') {
+    return config.categories.reduce((acc, c) => acc + c.clues.length, 0);
+  }
+  if (config.mode === 'scale') {
+    return config.rounds.reduce((acc, r) => acc + r.items.length, 0);
+  }
+  return config.questions.length;
+}
+
+export function formatScaleValue(item: ScaleItem, unit?: string): string {
+  if (item.displayValue && item.displayValue.trim().length > 0) {
+    return item.displayValue.trim();
+  }
+  const formatted = new Intl.NumberFormat('de-DE').format(item.numericValue);
+  return unit && unit.trim().length > 0 ? `${formatted} ${unit.trim()}` : formatted;
+}
+
+export const GAME_MODE_LABELS: Record<GameMode, string> = {
+  jeopardy: 'Jeopardy',
+  scale: 'Höher oder Tiefer (Einordnen)',
+  weakest_link: 'Der Dümmste fliegt'
+};
+

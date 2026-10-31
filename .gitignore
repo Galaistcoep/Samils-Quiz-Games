@@ -26,8 +26,16 @@ node_modules/
 dist/
 build/
 out/
+release/
 __pycache__/
 .venv/
 venv/
 bin/
 obj/
+
+# Local SQLite databases
+*.db
+*.db-wal
+*.db-shm
+
+

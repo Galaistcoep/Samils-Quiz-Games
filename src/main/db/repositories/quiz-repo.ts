@@ -1,0 +1,398 @@
+import { randomUUID } from 'node:crypto';
+import {
+  type GameMode,
+  type QuizConfig,
+  QuizConfigSchema,
+  type QuizDocument,
+  type QuizSummary,
+  type UpsertQuizInput,
+  UpsertQuizInputSchema,
+  countQuizQuestions,
+  extractQuizMediaIds
+} from '@shared/schema';
+import { type AppDatabase, withTransaction } from '../database';
+import type { MediaRepository } from './media-repo';
+
+interface QuizRow {
+  id: string;
+  title: string;
+  description: string;
+  author: string;
+  game_mode: GameMode;
+  cover_media_id: string | null;
+  config_json: string;
+  question_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export class QuizRepository {
+  constructor(
+    private readonly appDb: AppDatabase,
+    private readonly mediaRepo: MediaRepository
+  ) {}
+
+  listQuizzes(): QuizSummary[] {
+    const rows = this.appDb.sqlite
+      .prepare(
+        `SELECT id, title, description, author, game_mode, cover_media_id, question_count, created_at, updated_at
+         FROM quizzes
+         ORDER BY updated_at DESC`
+      )
+      .all() as unknown as Omit<QuizRow, 'config_json'>[];
+
+    const coverIds = rows
+      .map((r) => r.cover_media_id)
+      .filter((id): id is string => Boolean(id));
+    const coverMap = this.mediaRepo.getMapByIds(coverIds);
+
+    return rows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      description: row.description,
+      author: row.author,
+      gameMode: row.game_mode,
+      coverMedia: row.cover_media_id ? (coverMap[row.cover_media_id] ?? null) : null,
+      questionCount: row.question_count,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at
+    }));
+  }
+
+  getQuizById(id: string): QuizDocument | null {
+    const row = this.appDb.sqlite
+      .prepare('SELECT * FROM quizzes WHERE id = ?')
+      .get(id) as QuizRow | undefined;
+    if (!row) return null;
+
+    const config = QuizConfigSchema.parse(JSON.parse(row.config_json));
+    const mediaIds = extractQuizMediaIds(config, row.cover_media_id);
+    const mediaMap = this.mediaRepo.getMapByIds(mediaIds);
+
+    return {
+      id: row.id,
+      title: row.title,
+      description: row.description,
+      author: row.author,
+      gameMode: row.game_mode,
+      coverMediaId: row.cover_media_id,
+      coverMedia: row.cover_media_id ? (mediaMap[row.cover_media_id] ?? null) : null,
+      questionCount: row.question_count,
+      config,
+      mediaMap,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at
+    };
+  }
+
+  saveQuiz(rawInput: UpsertQuizInput): QuizDocument {
+    const parsed = UpsertQuizInputSchema.parse(rawInput);
+    const id = parsed.id ?? randomUUID();
+    const now = new Date().toISOString();
+    const questionCount = countQuizQuestions(parsed.config);
+    const mediaIds = extractQuizMediaIds(parsed.config, parsed.coverMediaId);
+    const configJson = JSON.stringify(parsed.config);
+
+    withTransaction(this.appDb.sqlite, () => {
+      const existing = this.appDb.sqlite
+        .prepare('SELECT created_at FROM quizzes WHERE id = ?')
+        .get(id) as { created_at: string } | undefined;
+
+      if (existing) {
+        this.appDb.sqlite
+          .prepare(
+            `UPDATE quizzes
+             SET title = ?, description = ?, author = ?, game_mode = ?, cover_media_id = ?,
+                 config_json = ?, question_count = ?, updated_at = ?
+             WHERE id = ?`
+          )
+          .run(
+            parsed.title.trim(),
+            parsed.description.trim(),
+            parsed.author.trim(),
+            parsed.config.mode,
+            parsed.coverMediaId ?? null,
+            configJson,
+            questionCount,
+            now,
+            id
+          );
+      } else {
+        this.appDb.sqlite
+          .prepare(
+            `INSERT INTO quizzes (id, title, description, author, game_mode, cover_media_id, config_json, question_count, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          )
+          .run(
+            id,
+            parsed.title.trim(),
+            parsed.description.trim(),
+            parsed.author.trim(),
+            parsed.config.mode,
+            parsed.coverMediaId ?? null,
+            configJson,
+            questionCount,
+            now,
+            now
+          );
+      }
+
+      this.appDb.sqlite
+        .prepare('DELETE FROM quiz_media_links WHERE quiz_id = ?')
+        .run(id);
+
+      const insertLink = this.appDb.sqlite.prepare(
+        'INSERT OR IGNORE INTO quiz_media_links (quiz_id, media_id) VALUES (?, ?)'
+      );
+      const existingMediaMap = this.mediaRepo.getMapByIds(mediaIds);
+      for (const mediaId of mediaIds) {
+        if (existingMediaMap[mediaId]) {
+          insertLink.run(id, mediaId);
+        }
+      }
+    });
+
+    this.mediaRepo.cleanupOrphanedAssets();
+
+    const saved = this.getQuizById(id);
+    if (!saved) {
+      throw new Error('Fehler beim Speichern des Quiz.');
+    }
+    return saved;
+  }
+
+  duplicateQuiz(id: string): QuizDocument {
+    const source = this.getQuizById(id);
+    if (!source) {
+      throw new Error('Quiz wurde nicht gefunden.');
+    }
+    return this.saveQuiz({
+      title: `${source.title} (Kopie)`,
+      description: source.description,
+      author: source.author,
+      coverMediaId: source.coverMediaId,
+      config: structuredClone(source.config) as QuizConfig
+    });
+  }
+
+  deleteQuiz(id: string): void {
+    withTransaction(this.appDb.sqlite, () => {
+      this.appDb.sqlite.prepare('DELETE FROM quizzes WHERE id = ?').run(id);
+    });
+    this.mediaRepo.cleanupOrphanedAssets();
+  }
+
+  seedSampleQuizzes(): QuizSummary[] {
+    const samples: UpsertQuizInput[] = [
+      {
+        title: 'Nerd- & Popkultur Jeopardy',
+        description:
+          'Klassisches 4×4 Jeopardy-Board rund um Gaming, Filme, Geografie & Kurioses.',
+        author: 'Samil',
+        config: {
+          mode: 'jeopardy',
+          settings: { deductOnWrong: true, timerSeconds: 30 },
+          categories: [
+            {
+              id: randomUUID(),
+              name: 'Gaming-Klassiker',
+              clues: [
+                {
+                  id: randomUUID(),
+                  points: 100,
+                  promptText: 'In welchem Spiel baut man aus Blöcken und kämpft gegen den Enderdrachen?',
+                  answerText: 'Minecraft'
+                },
+                {
+                  id: randomUUID(),
+                  points: 200,
+                  promptText: 'Wie heißt die Heimatstadt von CJ in GTA: San Andreas?',
+                  answerText: 'Los Santos'
+                },
+                {
+                  id: randomUUID(),
+                  points: 300,
+                  promptText: 'Welches Studio entwickelte „The Witcher 3: Wild Hunt“?',
+                  answerText: 'CD Projekt Red',
+                  isBonus: true
+                },
+                {
+                  id: randomUUID(),
+                  points: 400,
+                  promptText: 'In welchem Jahr erschien der Nintendo GameCube erstmals in Japan und Nordamerika?',
+                  answerText: '2001'
+                }
+              ]
+            },
+            {
+              id: randomUUID(),
+              name: 'Kino & Serien',
+              clues: [
+                {
+                  id: randomUUID(),
+                  points: 100,
+                  promptText: 'Welche Farbe hat die Pille, die Neo in „Matrix“ schluckt, um die Wahrheit zu sehen?',
+                  answerText: 'Rot'
+                },
+                {
+                  id: randomUUID(),
+                  points: 200,
+                  promptText: 'Wie heißt das fiktive Fast-Food-Restaurant von Gus Fring in „Breaking Bad“?',
+                  answerText: 'Los Pollos Hermanos'
+                },
+                {
+                  id: randomUUID(),
+                  points: 300,
+                  promptText: 'Welcher Regisseur inszenierte „Inception“, „Interstellar“ und „Oppenheimer“?',
+                  answerText: 'Christopher Nolan'
+                },
+                {
+                  id: randomUUID(),
+                  points: 400,
+                  promptText: 'Welcher südkoreanische Film gewann 2020 als erster nicht-englischsprachiger Film den Oscar als „Bester Film“?',
+                  answerText: 'Parasite'
+                }
+              ]
+            },
+            {
+              id: randomUUID(),
+              name: 'Weltwissen',
+              clues: [
+                {
+                  id: randomUUID(),
+                  points: 100,
+                  promptText: 'Welches ist flächenmäßig das kleinste Bundesland Deutschlands?',
+                  answerText: 'Bremen'
+                },
+                {
+                  id: randomUUID(),
+                  points: 200,
+                  promptText: 'Wie heißt die Hauptstadt von Australien?',
+                  answerText: 'Canberra'
+                },
+                {
+                  id: randomUUID(),
+                  points: 300,
+                  promptText: 'Welches chemische Element trägt das Symbol „Au“?',
+                  answerText: 'Gold (Aurum)'
+                },
+                {
+                  id: randomUUID(),
+                  points: 400,
+                  promptText: 'Wie viele Zeitzonen umfasst das Staatsgebiet von Frankreich (inkl. Überseegebiete)?',
+                  answerText: '12 Zeitzonen'
+                }
+              ]
+            },
+            {
+              id: randomUUID(),
+              name: 'Essen & Alltag',
+              clues: [
+                {
+                  id: randomUUID(),
+                  points: 100,
+                  promptText: 'Aus welcher Kichererbsen-Basis wird klassischer Hummus zubereitet (plus Sesampaste)?',
+                  answerText: 'Kichererbsen & Tahini'
+                },
+                {
+                  id: randomUUID(),
+                  points: 200,
+                  promptText: 'Welche Frucht ist botanisch gesehen eine Beere, die Erdbeere aber nicht: Banane oder Himbeere?',
+                  answerText: 'Die Banane'
+                },
+                {
+                  id: randomUUID(),
+                  points: 300,
+                  promptText: 'Aus welchem Land stammt ursprünglich das Gericht „Poutine“?',
+                  answerText: 'Kanada'
+                },
+                {
+                  id: randomUUID(),
+                  points: 400,
+                  promptText: 'Welches Gewürz wird aus den Stempelfäden einer Krokus-Art gewonnen?',
+                  answerText: 'Safran'
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        title: 'Einordnen Extrem: Kalorien & Meilensteine',
+        description:
+          'Zwei spannende Einordnen-Skalen: Erst Lebensmittel nach Kalorien sortieren, dann Erfindungen & Releases nach Jahr!',
+        author: 'Samil',
+        config: {
+          mode: 'scale',
+          rounds: [
+            {
+              id: randomUUID(),
+              title: 'Kalorien pro 100 Gramm einordnen',
+              topLabel: 'Meiste Kalorien',
+              bottomLabel: 'Wenigste Kalorien',
+              unit: 'kcal',
+              items: [
+                { id: randomUUID(), label: 'Apfel (frisch)', numericValue: 52, isStartingAnchor: true },
+                { id: randomUUID(), label: 'Salatgurke', numericValue: 15 },
+                { id: randomUUID(), label: 'Avocado', numericValue: 160 },
+                { id: randomUUID(), label: 'Dönerfleisch (gegrillt)', numericValue: 235 },
+                { id: randomUUID(), label: 'Gummibärchen', numericValue: 343 },
+                { id: randomUUID(), label: 'Nutella', numericValue: 539 },
+                { id: randomUUID(), label: 'Macadamianüsse', numericValue: 718 }
+              ]
+            },
+            {
+              id: randomUUID(),
+              title: 'Wann passierte oder erschien es?',
+              topLabel: 'Neuestes Ereignis',
+              bottomLabel: 'Ältestes Ereignis',
+              unit: '',
+              items: [
+                { id: randomUUID(), label: 'Erstes iPhone vorgestellt', numericValue: 2007, displayValue: '2007', isStartingAnchor: true },
+                { id: randomUUID(), label: 'YouTube geht online', numericValue: 2005, displayValue: '2005' },
+                { id: randomUUID(), label: 'Euro-Bargeld Einführung', numericValue: 2002, displayValue: '2002' },
+                { id: randomUUID(), label: 'GTA V Erstveröffentlichung', numericValue: 2013, displayValue: '2013' },
+                { id: randomUUID(), label: 'PlayStation 2 Release (EU)', numericValue: 2000, displayValue: '2000' },
+                { id: randomUUID(), label: 'TikTok (internationaler Start)', numericValue: 2017, displayValue: '2017' }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        title: 'Der Dümmste fliegt — Party Edition',
+        description:
+          'Schnelle Allgemeinwissens- und Fangfragen für die große Abstimmungsrunde!',
+        author: 'Samil',
+        config: {
+          mode: 'weakest_link',
+          settings: {
+            defaultLives: 3,
+            roundDurationSeconds: 90,
+            shuffleQuestions: false
+          },
+          questions: [
+            { id: randomUUID(), category: 'Fangfrage', promptText: 'Welcher Monat hat 28 Tage?', answerText: 'Alle 12 Monate!' },
+            { id: randomUUID(), category: 'Geografie', promptText: 'Durch welche Hauptstadt fließt die Themse?', answerText: 'London' },
+            { id: randomUUID(), category: 'Mathe', promptText: 'Was ergibt 7 × 8?', answerText: '56' },
+            { id: randomUUID(), category: 'Tiere', promptText: 'Wie viele Herzen hat ein Oktopus?', answerText: '3 Herzen' },
+            { id: randomUUID(), category: 'Sprache', promptText: 'Wie lautet der Plural von „Kaktus“?', answerText: 'Kakteen' },
+            { id: randomUUID(), category: 'Wissenschaft', promptText: 'Welcher Planet unseres Sonnensystems ist der Sonne am nächsten?', answerText: 'Merkur' },
+            { id: randomUUID(), category: 'Sport', promptText: 'Wie lange dauert ein reguläres Fußballspiel ohne Nachspielzeit in Minuten?', answerText: '90 Minuten' },
+            { id: randomUUID(), category: 'Geschichte', promptText: 'In welchem Jahr fiel die Berliner Mauer?', answerText: '1989' },
+            { id: randomUUID(), category: 'Alltag', promptText: 'Aus wie vielen Bundesländern besteht Österreich?', answerText: '9 Bundesländer' },
+            { id: randomUUID(), category: 'Fangfrage', promptText: 'Was ist schwerer: 1 kg Federn oder 1 kg Stahl?', answerText: 'Beide sind gleich schwer (1 kg)' },
+            { id: randomUUID(), category: 'Kultur', promptText: 'Wer malte die „Mona Lisa“?', answerText: 'Leonardo da Vinci' },
+            { id: randomUUID(), category: 'Natur', promptText: 'Welches Gas atmen Pflanzen bei der Fotosynthese primär ein?', answerText: 'Kohlenstoffdioxid (CO₂)' }
+          ]
+        }
+      }
+    ];
+
+    for (const sample of samples) {
+      this.saveQuiz(sample);
+    }
+    return this.listQuizzes();
+  }
+}
+

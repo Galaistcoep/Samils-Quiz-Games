@@ -1,0 +1,623 @@
+import React, { useState } from 'react';
+import {
+  ArrowLeft,
+  Film,
+  ImageIcon,
+  Music,
+  Plus,
+  Save,
+  Sparkles,
+  Trash2
+} from 'lucide-react';
+import type {
+  JeopardyCategory,
+  JeopardyClue,
+  JeopardyQuizData,
+  MediaAssetRef,
+  QuizDocument
+} from '@shared/schema';
+import { MediaPicker } from '../../components/media/MediaPicker';
+
+function uid(): string {
+  return crypto.randomUUID();
+}
+
+function createDefaultJeopardyData(): JeopardyQuizData {
+  const makeCat = (name: string): JeopardyCategory => ({
+    id: uid(),
+    name,
+    clues: [100, 200, 300, 400].map((pts) => ({
+      id: uid(),
+      points: pts,
+      promptText: '',
+      answerText: ''
+    }))
+  });
+
+  return {
+    mode: 'jeopardy',
+    settings: { deductOnWrong: true, timerSeconds: null },
+    categories: [
+      makeCat('Kategorie 1'),
+      makeCat('Kategorie 2'),
+      makeCat('Kategorie 3'),
+      makeCat('Kategorie 4')
+    ]
+  };
+}
+
+interface JeopardyEditorProps {
+  existing: QuizDocument | null;
+  onCancel: () => void;
+  onSaved: (saved: QuizDocument) => void;
+}
+
+export const JeopardyEditor: React.FC<JeopardyEditorProps> = ({
+  existing,
+  onCancel,
+  onSaved
+}) => {
+  const [title, setTitle] = useState(existing?.title ?? '');
+  const [description, setDescription] = useState(existing?.description ?? '');
+  const [author, setAuthor] = useState(existing?.author ?? '');
+  const [coverMedia, setCoverMedia] = useState<MediaAssetRef | null>(
+    existing?.coverMedia ?? null
+  );
+  const [mediaMap, setMediaMap] = useState<Record<string, MediaAssetRef>>(
+    existing?.mediaMap ?? {}
+  );
+
+  const [data, setData] = useState<JeopardyQuizData>(
+    existing?.config.mode === 'jeopardy'
+      ? structuredClone(existing.config)
+      : createDefaultJeopardyData()
+  );
+
+  const [selectedCell, setSelectedCell] = useState<{
+    catId: string;
+    clueId: string;
+  } | null>(() => {
+    const firstCat = data.categories[0];
+    const firstClue = firstCat?.clues[0];
+    return firstCat && firstClue
+      ? { catId: firstCat.id, clueId: firstClue.id }
+      : null;
+  });
+
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const registerMedia = (asset: MediaAssetRef | null): string | null => {
+    if (!asset) return null;
+    setMediaMap((prev) => ({ ...prev, [asset.id]: asset }));
+    return asset.id;
+  };
+
+  const activeCategory = data.categories.find(
+    (c) => c.id === selectedCell?.catId
+  );
+  const activeClue = activeCategory?.clues.find(
+    (cl) => cl.id === selectedCell?.clueId
+  );
+
+  const updateClue = (
+    catId: string,
+    clueId: string,
+    updater: (cl: JeopardyClue) => JeopardyClue
+  ): void => {
+    setData((prev) => ({
+      ...prev,
+      categories: prev.categories.map((cat) =>
+        cat.id !== catId
+          ? cat
+          : {
+              ...cat,
+              clues: cat.clues.map((cl) => (cl.id === clueId ? updater(cl) : cl))
+            }
+      )
+    }));
+  };
+
+  const addCategory = (): void => {
+    const newCat: JeopardyCategory = {
+      id: uid(),
+      name: `Kategorie ${data.categories.length + 1}`,
+      clues: [100, 200, 300, 400].map((pts) => ({
+        id: uid(),
+        points: pts,
+        promptText: '',
+        answerText: ''
+      }))
+    };
+    setData((prev) => ({ ...prev, categories: [...prev.categories, newCat] }));
+    setSelectedCell({ catId: newCat.id, clueId: newCat.clues[0].id });
+  };
+
+  const removeCategory = (catId: string): void => {
+    if (data.categories.length <= 1) return;
+    const remaining = data.categories.filter((c) => c.id !== catId);
+    setData((prev) => ({ ...prev, categories: remaining }));
+    if (selectedCell?.catId === catId) {
+      setSelectedCell({
+        catId: remaining[0].id,
+        clueId: remaining[0].clues[0]?.id ?? ''
+      });
+    }
+  };
+
+  const addClueToCategory = (catId: string): void => {
+    const targetCat = data.categories.find((c) => c.id === catId);
+    const nextPts =
+      targetCat && targetCat.clues.length > 0
+        ? targetCat.clues[targetCat.clues.length - 1].points + 100
+        : 100;
+    const newClue: JeopardyClue = {
+      id: uid(),
+      points: nextPts,
+      promptText: '',
+      answerText: ''
+    };
+    setData((prev) => ({
+      ...prev,
+      categories: prev.categories.map((c) =>
+        c.id === catId ? { ...c, clues: [...c.clues, newClue] } : c
+      )
+    }));
+    setSelectedCell({ catId, clueId: newClue.id });
+  };
+
+  const deleteClue = (catId: string, clueId: string): void => {
+    const cat = data.categories.find((c) => c.id === catId);
+    if (!cat || cat.clues.length <= 1) return;
+    const nextClues = cat.clues.filter((cl) => cl.id !== clueId);
+    setData((prev) => ({
+      ...prev,
+      categories: prev.categories.map((c) =>
+        c.id === catId ? { ...c, clues: nextClues } : c
+      )
+    }));
+    if (selectedCell?.clueId === clueId) {
+      setSelectedCell({ catId, clueId: nextClues[0].id });
+    }
+  };
+
+  const handleSave = async (): Promise<void> => {
+    setError(null);
+    if (!title.trim()) {
+      setError('Bitte gib einen Titel für das Quiz ein.');
+      return;
+    }
+
+    for (const cat of data.categories) {
+      if (!cat.name.trim()) {
+        setError('Jede Kategorie benötigt einen Namen.');
+        return;
+      }
+      for (const cl of cat.clues) {
+        if ((!cl.promptText.trim() && !cl.promptMediaId) || !cl.answerText.trim()) {
+          setError(
+            `Feld (${cat.name} • ${cl.points}) benötigt einen Hinweis (Text oder Medium) und eine Antwort.`
+          );
+          setSelectedCell({ catId: cat.id, clueId: cl.id });
+          return;
+        }
+      }
+    }
+
+    setSaving(true);
+    try {
+      const saved = await window.quizApi.saveQuiz({
+        id: existing?.id,
+        title: title.trim(),
+        description: description.trim(),
+        author: author.trim(),
+        coverMediaId: coverMedia?.id ?? null,
+        config: data
+      });
+      onSaved(saved);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Fehler beim Speichern.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="flex h-full flex-col bg-slate-950">
+      <header className="flex items-center justify-between border-b border-slate-800 bg-slate-900/80 px-6 py-3.5">
+        <div className="flex items-center gap-3">
+          <button
+            onClick={onCancel}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Abbrechen
+          </button>
+          <div>
+            <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-400">
+              Jeopardy-Editor
+            </span>
+            <h1 className="text-lg font-bold text-white">
+              {title || 'Neues Jeopardy-Quiz'}
+            </h1>
+          </div>
+        </div>
+
+        <button
+          onClick={() => void handleSave()}
+          disabled={saving}
+          className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2 text-xs font-bold text-white shadow-lg shadow-indigo-600/25 hover:bg-indigo-500 disabled:opacity-50"
+        >
+          <Save className="h-4 w-4" />
+          {saving ? 'Speichert…' : 'Quiz speichern'}
+        </button>
+      </header>
+
+      {error && (
+        <div className="border-b border-rose-500/30 bg-rose-950/60 px-6 py-2.5 text-xs font-medium text-rose-200">
+          {error}
+        </div>
+      )}
+
+      <div className="grid flex-1 grid-cols-1 overflow-hidden lg:grid-cols-12">
+        {/* Left: Metadata & Interactive Grid */}
+        <div className="space-y-6 overflow-y-auto border-r border-slate-800/80 p-6 lg:col-span-7">
+          <div className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-800 bg-slate-900/60 p-4 sm:grid-cols-3">
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs font-medium text-slate-400">
+                Quiz-Titel *
+              </label>
+              <input
+                type="text"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="z. B. Großes Film- & Gaming-Jeopardy"
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-400">
+                Autor
+              </label>
+              <input
+                type="text"
+                value={author}
+                onChange={(e) => setAuthor(e.target.value)}
+                placeholder="Dein Name"
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs font-medium text-slate-400">
+                Beschreibung
+              </label>
+              <input
+                type="text"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Kurze Beschreibung für die Bibliothek…"
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <MediaPicker
+                label="Titelbild (optional)"
+                asset={coverMedia}
+                allowedTypes={['image']}
+                compact
+                onChange={(asset) => {
+                  registerMedia(asset);
+                  setCoverMedia(asset);
+                }}
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-5 border-t border-slate-800 pt-3 sm:col-span-3">
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={data.settings.deductOnWrong}
+                  onChange={(e) =>
+                    setData((prev) => ({
+                      ...prev,
+                      settings: { ...prev.settings, deductOnWrong: e.target.checked }
+                    }))
+                  }
+                  className="accent-indigo-500"
+                />
+                Minuspunkte bei falscher Antwort
+              </label>
+
+              <div className="flex items-center gap-2 text-xs text-slate-300">
+                <span>Timer (Sek., leer = aus):</span>
+                <input
+                  type="number"
+                  min={5}
+                  max={300}
+                  value={data.settings.timerSeconds ?? ''}
+                  onChange={(e) =>
+                    setData((prev) => ({
+                      ...prev,
+                      settings: {
+                        ...prev.settings,
+                        timerSeconds: e.target.value ? Number(e.target.value) : null
+                      }
+                    }))
+                  }
+                  placeholder="Aus"
+                  className="w-20 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Board Grid */}
+          <div>
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-sm font-bold text-slate-200">
+                Jeopardy-Board ({data.categories.length} Kategorien)
+              </h2>
+              <button
+                type="button"
+                onClick={addCategory}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-800 px-3 py-1.5 text-xs font-semibold text-indigo-300 hover:bg-slate-700"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Kategorie hinzufügen
+              </button>
+            </div>
+
+            <div className="flex gap-3 overflow-x-auto pb-3">
+              {data.categories.map((cat) => (
+                <div
+                  key={cat.id}
+                  className="w-48 shrink-0 space-y-2 rounded-2xl border border-slate-800 bg-slate-900/60 p-3"
+                >
+                  <div className="flex items-center gap-1">
+                    <input
+                      type="text"
+                      value={cat.name}
+                      onChange={(e) =>
+                        setData((prev) => ({
+                          ...prev,
+                          categories: prev.categories.map((c) =>
+                            c.id === cat.id ? { ...c, name: e.target.value } : c
+                          )
+                        }))
+                      }
+                      className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-center text-xs font-bold text-indigo-200 focus:border-indigo-400 focus:outline-none"
+                    />
+                    {data.categories.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => removeCategory(cat.id)}
+                        className="rounded p-1 text-slate-500 hover:text-rose-400"
+                        title="Kategorie löschen"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+
+                  {cat.clues.map((cl) => {
+                    const isSelected =
+                      selectedCell?.catId === cat.id &&
+                      selectedCell?.clueId === cl.id;
+                    const isFilled =
+                      (Boolean(cl.promptText.trim()) || Boolean(cl.promptMediaId)) &&
+                      Boolean(cl.answerText.trim());
+                    const mAsset = cl.promptMediaId
+                      ? mediaMap[cl.promptMediaId]
+                      : null;
+
+                    return (
+                      <button
+                        key={cl.id}
+                        type="button"
+                        onClick={() =>
+                          setSelectedCell({ catId: cat.id, clueId: cl.id })
+                        }
+                        className={`w-full rounded-xl border p-2.5 text-left transition ${
+                          isSelected
+                            ? 'border-indigo-400 bg-indigo-600/25 ring-2 ring-indigo-500/40'
+                            : isFilled
+                              ? 'border-emerald-500/30 bg-slate-950/90 hover:border-slate-600'
+                              : 'border-amber-500/30 bg-slate-950/50 hover:border-slate-600'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-sm font-extrabold text-amber-300">
+                            {cl.points}
+                          </span>
+                          <div className="flex items-center gap-1">
+                            {cl.isBonus && (
+                              <Sparkles className="h-3.5 w-3.5 text-amber-400" />
+                            )}
+                            {mAsset?.mediaType === 'image' && (
+                              <ImageIcon className="h-3.5 w-3.5 text-emerald-400" />
+                            )}
+                            {mAsset?.mediaType === 'audio' && (
+                              <Music className="h-3.5 w-3.5 text-amber-400" />
+                            )}
+                            {mAsset?.mediaType === 'video' && (
+                              <Film className="h-3.5 w-3.5 text-sky-400" />
+                            )}
+                          </div>
+                        </div>
+                        <p className="mt-1 line-clamp-1 text-[11px] text-slate-400">
+                          {cl.promptText || (mAsset ? mAsset.originalName : 'Noch leer…')}
+                        </p>
+                      </button>
+                    );
+                  })}
+
+                  <button
+                    type="button"
+                    onClick={() => addClueToCategory(cat.id)}
+                    className="w-full rounded-xl border border-dashed border-slate-700 py-1.5 text-center text-[11px] font-semibold text-slate-400 hover:border-slate-500 hover:text-slate-200"
+                  >
+                    + Feld
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Right: Active Clue Inspector */}
+        <div className="overflow-y-auto bg-slate-900/40 p-6 lg:col-span-5">
+          {activeCategory && activeClue ? (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+                <div>
+                  <p className="text-xs font-semibold text-indigo-400">
+                    {activeCategory.name}
+                  </p>
+                  <h3 className="text-base font-bold text-white">
+                    Feld bearbeiten ({activeClue.points} Punkte)
+                  </h3>
+                </div>
+                {activeCategory.clues.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => deleteClue(activeCategory.id, activeClue.id)}
+                    className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs text-rose-400 hover:bg-rose-500/15"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Feld löschen
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-400">
+                    Punktwert
+                  </label>
+                  <input
+                    type="number"
+                    step={50}
+                    value={activeClue.points}
+                    onChange={(e) =>
+                      updateClue(activeCategory.id, activeClue.id, (cl) => ({
+                        ...cl,
+                        points: Number(e.target.value) || 0
+                      }))
+                    }
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm font-bold text-amber-300"
+                  />
+                </div>
+
+                <label className="flex cursor-pointer items-center gap-2 self-end rounded-xl border border-slate-800 bg-slate-950 px-3 py-2.5 text-xs font-medium text-amber-200">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(activeClue.isBonus)}
+                    onChange={(e) =>
+                      updateClue(activeCategory.id, activeClue.id, (cl) => ({
+                        ...cl,
+                        isBonus: e.target.checked
+                      }))
+                    }
+                    className="accent-amber-400"
+                  />
+                  Bonus-Feld (2× Punkte)
+                </label>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-400">
+                  Frage / Hinweis für das Publikum
+                </label>
+                <textarea
+                  rows={3}
+                  value={activeClue.promptText}
+                  onChange={(e) =>
+                    updateClue(activeCategory.id, activeClue.id, (cl) => ({
+                      ...cl,
+                      promptText: e.target.value
+                    }))
+                  }
+                  placeholder="Frage oder Hinweis eingeben…"
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 p-3 text-sm text-white focus:border-indigo-500 focus:outline-none"
+                />
+              </div>
+
+              <MediaPicker
+                label="Frage-Medium (Bild, Audio oder Video)"
+                asset={
+                  activeClue.promptMediaId
+                    ? (mediaMap[activeClue.promptMediaId] ?? null)
+                    : null
+                }
+                onChange={(asset) => {
+                  const id = registerMedia(asset);
+                  updateClue(activeCategory.id, activeClue.id, (cl) => ({
+                    ...cl,
+                    promptMediaId: id
+                  }));
+                }}
+              />
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-emerald-400">
+                  Richtige Antwort (nur für Moderator bis zur Auflösung sichtbar) *
+                </label>
+                <textarea
+                  rows={2}
+                  value={activeClue.answerText}
+                  onChange={(e) =>
+                    updateClue(activeCategory.id, activeClue.id, (cl) => ({
+                      ...cl,
+                      answerText: e.target.value
+                    }))
+                  }
+                  placeholder="Richtige Lösung…"
+                  className="w-full rounded-xl border border-emerald-500/40 bg-slate-950 p-3 text-sm text-white focus:border-emerald-400 focus:outline-none"
+                />
+              </div>
+
+              <MediaPicker
+                label="Antwort-Medium (optional, erscheint bei Auflösung)"
+                asset={
+                  activeClue.answerMediaId
+                    ? (mediaMap[activeClue.answerMediaId] ?? null)
+                    : null
+                }
+                onChange={(asset) => {
+                  const id = registerMedia(asset);
+                  updateClue(activeCategory.id, activeClue.id, (cl) => ({
+                    ...cl,
+                    answerMediaId: id
+                  }));
+                }}
+              />
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-400">
+                  Moderator-Notiz (optional, privat)
+                </label>
+                <input
+                  type="text"
+                  value={activeClue.moderatorNotes ?? ''}
+                  onChange={(e) =>
+                    updateClue(activeCategory.id, activeClue.id, (cl) => ({
+                      ...cl,
+                      moderatorNotes: e.target.value
+                    }))
+                  }
+                  placeholder="Zusatzinfos für dich als Moderator…"
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-200"
+                />
+              </div>
+            </div>
+          ) : (
+            <p className="py-20 text-center text-sm text-slate-500">
+              Klicke links auf ein Feld im Jeopardy-Board, um es zu bearbeiten.
+            </p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+

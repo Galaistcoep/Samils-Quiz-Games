@@ -1,0 +1,233 @@
+import type {
+  GameMode,
+  JeopardyQuizData,
+  MediaAssetRef,
+  ScaleItem,
+  ScaleQuizData,
+  WeakestLinkQuizData
+} from './schema';
+
+export type SfxName =
+  | 'correct'
+  | 'wrong'
+  | 'reveal'
+  | 'buzzer'
+  | 'lifeLost'
+  | 'eliminated'
+  | 'tick'
+  | 'fanfare';
+
+export interface SessionPlayer {
+  id: string;
+  name: string;
+  color: string;
+  avatar: string;
+  score: number;
+  lives: number;
+  maxLives: number;
+  eliminated: boolean;
+}
+
+export interface TimerState {
+  remainingSeconds: number;
+  totalSeconds: number;
+  running: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Authoritative Moderator Session State (contains private answers/values)
+// ---------------------------------------------------------------------------
+
+export interface JeopardyActiveClueState {
+  categoryId: string;
+  clueId: string;
+  effectivePoints: number;
+  bonusRevealed: boolean;
+  answerRevealed: boolean;
+  attemptedPlayerIds: string[];
+  awardedPlayerId: string | null;
+}
+
+export interface JeopardySessionState {
+  mode: 'jeopardy';
+  quizId: string;
+  quizTitle: string;
+  data: JeopardyQuizData;
+  mediaMap: Record<string, MediaAssetRef>;
+  players: SessionPlayer[];
+  chooserPlayerId: string | null;
+  playedClueIds: string[];
+  activeClue: JeopardyActiveClueState | null;
+  timer: TimerState | null;
+  phase: 'BOARD' | 'CLUE' | 'FINISHED';
+}
+
+export interface ScaleSessionState {
+  mode: 'scale';
+  quizId: string;
+  quizTitle: string;
+  data: ScaleQuizData;
+  mediaMap: Record<string, MediaAssetRef>;
+  players: SessionPlayer[];
+  activePlayerIndex: number;
+  roundIndex: number;
+  placedItems: ScaleItem[]; // Sorted ascending by numericValue (index 0 = lowest, last = highest)
+  remainingItems: ScaleItem[];
+  currentItem: ScaleItem | null;
+  candidateSlotIndex: number | null; // 0 = below lowest ... placedItems.length = above highest
+  lastPlacementCorrect: boolean | null;
+  phase: 'PLACING' | 'REVEALED' | 'ROUND_SUMMARY' | 'FINISHED';
+}
+
+export interface WeakestLinkRoundStat {
+  correct: number;
+  wrong: number;
+  votes: number;
+}
+
+export interface WeakestLinkSessionState {
+  mode: 'weakest_link';
+  quizId: string;
+  quizTitle: string;
+  data: WeakestLinkQuizData;
+  mediaMap: Record<string, MediaAssetRef>;
+  players: SessionPlayer[];
+  activePlayerId: string | null;
+  roundNumber: number;
+  questionCursor: number;
+  orderedQuestions: WeakestLinkQuizData['questions'];
+  showQuestionOnCrowd: boolean;
+  answerRevealed: boolean;
+  roundStats: Record<string, WeakestLinkRoundStat>;
+  lastLifeLostPlayerId: string | null;
+  timer: TimerState | null;
+  phase: 'QUESTIONING' | 'VOTING' | 'LIFE_LOST' | 'FINISHED';
+}
+
+export type FullGameSession =
+  | JeopardySessionState
+  | ScaleSessionState
+  | WeakestLinkSessionState;
+
+// ---------------------------------------------------------------------------
+// Sanitized Public Game State for Crowd Window (Spoiler-Free!)
+// ---------------------------------------------------------------------------
+
+export interface PublicJeopardyState {
+  mode: 'jeopardy';
+  quizTitle: string;
+  players: SessionPlayer[];
+  chooserPlayerId: string | null;
+  phase: 'BOARD' | 'CLUE' | 'FINISHED';
+  timer: TimerState | null;
+  categories: Array<{
+    id: string;
+    name: string;
+    tiles: Array<{
+      id: string;
+      points: number;
+      played: boolean;
+    }>;
+  }>;
+  activeClue: {
+    categoryName: string;
+    points: number;
+    isBonus: boolean;
+    bonusRevealed: boolean;
+    promptText: string;
+    promptMedia: MediaAssetRef | null;
+    answerRevealed: boolean;
+    answerText: string | null;        // null until answerRevealed === true
+    answerMedia: MediaAssetRef | null; // null until answerRevealed === true
+    attemptedPlayerIds: string[];
+    awardedPlayerId: string | null;
+  } | null;
+}
+
+export interface PublicScalePlacedItem {
+  id: string;
+  label: string;
+  formattedValue: string;
+  media: MediaAssetRef | null;
+  isNewest?: boolean;
+}
+
+export interface PublicScaleState {
+  mode: 'scale';
+  quizTitle: string;
+  players: SessionPlayer[];
+  activePlayerId: string | null;
+  roundIndex: number;
+  totalRounds: number;
+  roundTitle: string;
+  topLabel: string;
+  bottomLabel: string;
+  placedItems: PublicScalePlacedItem[]; // Sorted ascending (0 = bottom/lowest, last = top/highest)
+  remainingCount: number;
+  currentItem: {
+    id: string;
+    label: string;
+    media: MediaAssetRef | null;
+    // Only populated in 'REVEALED' phase!
+    formattedValue: string | null;
+  } | null;
+  candidateSlotIndex: number | null;
+  lastPlacementCorrect: boolean | null;
+  phase: 'PLACING' | 'REVEALED' | 'ROUND_SUMMARY' | 'FINISHED';
+}
+
+export interface PublicWeakestLinkState {
+  mode: 'weakest_link';
+  quizTitle: string;
+  players: SessionPlayer[];
+  activePlayerId: string | null;
+  roundNumber: number;
+  phase: 'QUESTIONING' | 'VOTING' | 'LIFE_LOST' | 'FINISHED';
+  timer: TimerState | null;
+  roundStats: Record<string, WeakestLinkRoundStat>;
+  lastLifeLostPlayerId: string | null;
+  currentQuestion: {
+    category?: string;
+    promptText: string;
+    promptMedia: MediaAssetRef | null;
+    answerRevealed: boolean;
+    answerText: string | null;
+    answerMedia: MediaAssetRef | null;
+  } | null;
+}
+
+export type PublicGameState =
+  | PublicJeopardyState
+  | PublicScaleState
+  | PublicWeakestLinkState;
+
+// ---------------------------------------------------------------------------
+// Crowd Window & Media Remote Commands
+// ---------------------------------------------------------------------------
+export interface CrowdMediaCommand {
+  commandId: string;
+  type: 'media-play' | 'media-pause' | 'media-restart' | 'media-mute' | 'sfx';
+  muted?: boolean;
+  sfx?: SfxName;
+}
+
+export interface DisplayInfo {
+  id: number;
+  label: string;
+  bounds: { x: number; y: number; width: number; height: number };
+  isPrimary: boolean;
+}
+
+export interface CrowdWindowStatus {
+  isOpen: boolean;
+  isFullscreen: boolean;
+  displayId: number | null;
+}
+
+export interface SaveMatchPayload {
+  quizId: string | null;
+  quizTitle: string;
+  gameMode: GameMode;
+  players: SessionPlayer[];
+}
+

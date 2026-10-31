@@ -1,0 +1,38 @@
+appId: com.samil.quizgames
+productName: Samils Quiz Games
+directories:
+  buildResources: build
+  output: release
+files:
+  - "!**/.vscode/*"
+  - "!src/*"
+  - "!tests/*"
+  - "!electron.vite.config.{js,ts,mjs,cjs}"
+  - "!tsconfig.json"
+fileAssociations:
+  - ext: sqz
+    name: Samils Quiz Pack
+    description: Samils Quiz Games Paketdatei
+    role: Editor
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: always
+mac:
+  category: public.app-category.games
+  target:
+    - target: dmg
+      arch:
+        - arm64
+        - x64
+dmg:
+  artifactName: "${productName}-${version}-${arch}.${ext}"
+
