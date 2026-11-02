@@ -420,7 +420,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 <Grid className="mb-3 h-7 w-7 text-indigo-400" />
                 <span className="font-bold text-white">Jeopardy</span>
                 <span className="mt-1.5 text-xs leading-relaxed text-slate-400">
-                  Kategorien-Board mit Punkte-Stufen, Stehlen &amp; Bonus-Feldern.
+                  2 Boards (Standard &amp; Doppelte Punkte), Kategorien &amp; Stehlen.
                 </span>
               </button>
 

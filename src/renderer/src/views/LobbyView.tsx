@@ -42,7 +42,11 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
   const [crowdFullscreen, setCrowdFullscreen] = useState(false);
 
   const [startingLives, setStartingLives] = useState<number>(
-    quiz.config.mode === 'weakest_link' ? quiz.config.settings.defaultLives : 3
+    quiz.config.mode === 'weakest_link'
+      ? quiz.config.settings.defaultLives
+      : quiz.config.mode === 'scale'
+        ? (quiz.config.settings?.defaultLives ?? 3)
+        : 3
   );
 
   useEffect(() => {
@@ -332,16 +336,25 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
             )}
           </div>
 
-          {quiz.config.mode === 'weakest_link' && (
+          {(quiz.config.mode === 'weakest_link' ||
+            quiz.config.mode === 'scale') && (
             <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 space-y-3">
               <div className="flex items-center gap-2">
                 <Heart className="h-5 w-5 text-rose-400" />
                 <h2 className="text-base font-bold text-white">
-                  3. Modus-Optionen (Der Dümmste fliegt)
+                  3. Modus-Optionen (
+                  {quiz.config.mode === 'scale'
+                    ? 'Leben pro Skala-Runde'
+                    : 'Der Dümmste fliegt'}
+                  )
                 </h2>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-sm text-slate-300">Startleben pro Spieler</span>
+                <span className="text-sm text-slate-300">
+                  {quiz.config.mode === 'scale'
+                    ? 'Leben pro Spieler je Skala'
+                    : 'Startleben pro Spieler'}
+                </span>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"

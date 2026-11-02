@@ -99,7 +99,12 @@ export const ModeratorShell: React.FC<ModeratorShellProps> = ({
     onExitToLibrary();
   };
 
-  const scoreStep = session.mode === 'jeopardy' ? 100 : 1;
+  const scoreStep =
+    session.mode === 'jeopardy'
+      ? session.data.boards[session.boardIndex]?.isDoublePoints
+        ? 200
+        : 100
+      : 1;
 
   return (
     <div className="flex h-full flex-col bg-slate-950">
@@ -340,10 +345,11 @@ export const ModeratorShell: React.FC<ModeratorShellProps> = ({
               <span>{p.avatar}</span>
               <span className="text-xs font-bold text-white">{p.name}</span>
 
-              {session.mode === 'weakest_link' ? (
+              {(session.mode === 'weakest_link' || session.mode === 'scale') && (
                 <div className="flex items-center gap-1">
                   <button
                     onClick={() => adjustPlayerLives(p.id, -1)}
+                    title="Leben abziehen"
                     className="h-6 w-6 rounded bg-slate-800 text-xs font-bold text-rose-300 hover:bg-slate-700"
                   >
                     -
@@ -353,12 +359,15 @@ export const ModeratorShell: React.FC<ModeratorShellProps> = ({
                   </span>
                   <button
                     onClick={() => adjustPlayerLives(p.id, 1)}
+                    title="Leben zurückgeben / hinzufügen"
                     className="h-6 w-6 rounded bg-slate-800 text-xs font-bold text-emerald-300 hover:bg-slate-700"
                   >
                     +
                   </button>
                 </div>
-              ) : (
+              )}
+
+              {session.mode !== 'weakest_link' && (
                 <div className="flex items-center gap-1">
                   <button
                     onClick={() => adjustPlayerScore(p.id, -scoreStep)}
@@ -367,7 +376,7 @@ export const ModeratorShell: React.FC<ModeratorShellProps> = ({
                     -{scoreStep}
                   </button>
                   <span className="min-w-[44px] text-center text-xs font-extrabold text-amber-300">
-                    {p.score}
+                    {p.score} Pkt.
                   </span>
                   <button
                     onClick={() => adjustPlayerScore(p.id, scoreStep)}

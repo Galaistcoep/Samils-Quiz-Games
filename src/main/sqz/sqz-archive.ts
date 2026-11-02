@@ -14,7 +14,8 @@ import {
   type SqzManifest,
   SqzManifestSchema,
   type SqzQuizPayload,
-  SqzQuizPayloadSchema
+  SqzQuizPayloadSchema,
+  migrateLegacyJeopardyConfig
 } from '@shared/schema';
 import type { MediaRepository } from '../db/repositories/media-repo';
 import type { QuizRepository } from '../db/repositories/quiz-repo';
@@ -257,7 +258,11 @@ export async function importQuizFromSqz(
   }
 
   SqzManifestSchema.parse(JSON.parse(manifestRaw));
-  const payload = SqzQuizPayloadSchema.parse(JSON.parse(quizRaw));
+  const rawPayload = JSON.parse(quizRaw) as { config?: unknown };
+  if (rawPayload && typeof rawPayload === 'object' && 'config' in rawPayload) {
+    rawPayload.config = migrateLegacyJeopardyConfig(rawPayload.config);
+  }
+  const payload = SqzQuizPayloadSchema.parse(rawPayload);
 
   for (const asset of payload.assets) {
     const safeFileName = basename(asset.fileName);

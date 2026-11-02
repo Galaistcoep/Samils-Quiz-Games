@@ -2,14 +2,16 @@ import React, { useState } from 'react';
 import {
   ArrowLeft,
   Film,
+  Flame,
   ImageIcon,
+  Layers,
   Music,
   Plus,
   Save,
-  Sparkles,
   Trash2
 } from 'lucide-react';
 import type {
+  JeopardyBoard,
   JeopardyCategory,
   JeopardyClue,
   JeopardyQuizData,
@@ -22,11 +24,15 @@ function uid(): string {
   return crypto.randomUUID();
 }
 
-function createDefaultJeopardyData(): JeopardyQuizData {
+function makeDefaultBoard(
+  title: string,
+  isDoublePoints: boolean
+): JeopardyBoard {
+  const basePoints = isDoublePoints ? [200, 400, 600, 800] : [100, 200, 300, 400];
   const makeCat = (name: string): JeopardyCategory => ({
     id: uid(),
     name,
-    clues: [100, 200, 300, 400].map((pts) => ({
+    clues: basePoints.map((pts) => ({
       id: uid(),
       points: pts,
       promptText: '',
@@ -35,8 +41,9 @@ function createDefaultJeopardyData(): JeopardyQuizData {
   });
 
   return {
-    mode: 'jeopardy',
-    settings: { deductOnWrong: true, timerSeconds: null },
+    id: uid(),
+    title,
+    isDoublePoints,
     categories: [
       makeCat('Kategorie 1'),
       makeCat('Kategorie 2'),
@@ -44,6 +51,25 @@ function createDefaultJeopardyData(): JeopardyQuizData {
       makeCat('Kategorie 4')
     ]
   };
+}
+
+function createDefaultJeopardyData(): JeopardyQuizData {
+  return {
+    mode: 'jeopardy',
+    settings: { deductOnWrong: true, timerSeconds: null },
+    boards: [
+      makeDefaultBoard('1. Board (Standard)', false),
+      makeDefaultBoard('2. Board (Doppelte Punkte)', true)
+    ]
+  };
+}
+
+function ensureTwoBoards(config: JeopardyQuizData): JeopardyQuizData {
+  const cloned = structuredClone(config);
+  if (cloned.boards.length === 1) {
+    cloned.boards.push(makeDefaultBoard('2. Board (Doppelte Punkte)', true));
+  }
+  return cloned;
 }
 
 interface JeopardyEditorProps {
@@ -67,17 +93,21 @@ export const JeopardyEditor: React.FC<JeopardyEditorProps> = ({
     existing?.mediaMap ?? {}
   );
 
-  const [data, setData] = useState<JeopardyQuizData>(
+  const [data, setData] = useState<JeopardyQuizData>(() =>
     existing?.config.mode === 'jeopardy'
-      ? structuredClone(existing.config)
+      ? ensureTwoBoards(existing.config)
       : createDefaultJeopardyData()
   );
+
+  const [activeBoardIndex, setActiveBoardIndex] = useState<number>(0);
+
+  const currentBoard = data.boards[activeBoardIndex] ?? data.boards[0];
 
   const [selectedCell, setSelectedCell] = useState<{
     catId: string;
     clueId: string;
   } | null>(() => {
-    const firstCat = data.categories[0];
+    const firstCat = currentBoard?.categories[0];
     const firstClue = firstCat?.clues[0];
     return firstCat && firstClue
       ? { catId: firstCat.id, clueId: firstClue.id }
@@ -93,7 +123,28 @@ export const JeopardyEditor: React.FC<JeopardyEditorProps> = ({
     return asset.id;
   };
 
-  const activeCategory = data.categories.find(
+  const handleSelectBoard = (idx: number): void => {
+    setActiveBoardIndex(idx);
+    const b = data.boards[idx];
+    const firstCat = b?.categories[0];
+    const firstClue = firstCat?.clues[0];
+    setSelectedCell(
+      firstCat && firstClue ? { catId: firstCat.id, clueId: firstClue.id } : null
+    );
+  };
+
+  const updateCurrentBoard = (
+    updater: (board: JeopardyBoard) => JeopardyBoard
+  ): void => {
+    setData((prev) => ({
+      ...prev,
+      boards: prev.boards.map((b, idx) =>
+        idx === activeBoardIndex ? updater(b) : b
+      )
+    }));
+  };
+
+  const activeCategory = currentBoard.categories.find(
     (c) => c.id === selectedCell?.catId
   );
   const activeClue = activeCategory?.clues.find(
@@ -105,9 +156,9 @@ export const JeopardyEditor: React.FC<JeopardyEditorProps> = ({
     clueId: string,
     updater: (cl: JeopardyClue) => JeopardyClue
   ): void => {
-    setData((prev) => ({
-      ...prev,
-      categories: prev.categories.map((cat) =>
+    updateCurrentBoard((board) => ({
+      ...board,
+      categories: board.categories.map((cat) =>
         cat.id !== catId
           ? cat
           : {
@@ -119,24 +170,32 @@ export const JeopardyEditor: React.FC<JeopardyEditorProps> = ({
   };
 
   const addCategory = (): void => {
+    const step = currentBoard.isDoublePoints ? 200 : 100;
+    const tiers = [step, step * 2, step * 3, step * 4];
     const newCat: JeopardyCategory = {
       id: uid(),
-      name: `Kategorie ${data.categories.length + 1}`,
-      clues: [100, 200, 300, 400].map((pts) => ({
+      name: `Kategorie ${currentBoard.categories.length + 1}`,
+      clues: tiers.map((pts) => ({
         id: uid(),
         points: pts,
         promptText: '',
         answerText: ''
       }))
     };
-    setData((prev) => ({ ...prev, categories: [...prev.categories, newCat] }));
+    updateCurrentBoard((board) => ({
+      ...board,
+      categories: [...board.categories, newCat]
+    }));
     setSelectedCell({ catId: newCat.id, clueId: newCat.clues[0].id });
   };
 
   const removeCategory = (catId: string): void => {
-    if (data.categories.length <= 1) return;
-    const remaining = data.categories.filter((c) => c.id !== catId);
-    setData((prev) => ({ ...prev, categories: remaining }));
+    if (currentBoard.categories.length <= 1) return;
+    const remaining = currentBoard.categories.filter((c) => c.id !== catId);
+    updateCurrentBoard((board) => ({
+      ...board,
+      categories: remaining
+    }));
     if (selectedCell?.catId === catId) {
       setSelectedCell({
         catId: remaining[0].id,
@@ -146,20 +205,21 @@ export const JeopardyEditor: React.FC<JeopardyEditorProps> = ({
   };
 
   const addClueToCategory = (catId: string): void => {
-    const targetCat = data.categories.find((c) => c.id === catId);
+    const step = currentBoard.isDoublePoints ? 200 : 100;
+    const targetCat = currentBoard.categories.find((c) => c.id === catId);
     const nextPts =
       targetCat && targetCat.clues.length > 0
-        ? targetCat.clues[targetCat.clues.length - 1].points + 100
-        : 100;
+        ? targetCat.clues[targetCat.clues.length - 1].points + step
+        : step;
     const newClue: JeopardyClue = {
       id: uid(),
       points: nextPts,
       promptText: '',
       answerText: ''
     };
-    setData((prev) => ({
-      ...prev,
-      categories: prev.categories.map((c) =>
+    updateCurrentBoard((board) => ({
+      ...board,
+      categories: board.categories.map((c) =>
         c.id === catId ? { ...c, clues: [...c.clues, newClue] } : c
       )
     }));
@@ -167,12 +227,12 @@ export const JeopardyEditor: React.FC<JeopardyEditorProps> = ({
   };
 
   const deleteClue = (catId: string, clueId: string): void => {
-    const cat = data.categories.find((c) => c.id === catId);
+    const cat = currentBoard.categories.find((c) => c.id === catId);
     if (!cat || cat.clues.length <= 1) return;
     const nextClues = cat.clues.filter((cl) => cl.id !== clueId);
-    setData((prev) => ({
-      ...prev,
-      categories: prev.categories.map((c) =>
+    updateCurrentBoard((board) => ({
+      ...board,
+      categories: board.categories.map((c) =>
         c.id === catId ? { ...c, clues: nextClues } : c
       )
     }));
@@ -188,18 +248,26 @@ export const JeopardyEditor: React.FC<JeopardyEditorProps> = ({
       return;
     }
 
-    for (const cat of data.categories) {
-      if (!cat.name.trim()) {
-        setError('Jede Kategorie benötigt einen Namen.');
-        return;
-      }
-      for (const cl of cat.clues) {
-        if ((!cl.promptText.trim() && !cl.promptMediaId) || !cl.answerText.trim()) {
-          setError(
-            `Feld (${cat.name} • ${cl.points}) benötigt einen Hinweis (Text oder Medium) und eine Antwort.`
-          );
-          setSelectedCell({ catId: cat.id, clueId: cl.id });
+    for (let bIdx = 0; bIdx < data.boards.length; bIdx++) {
+      const board = data.boards[bIdx];
+      for (const cat of board.categories) {
+        if (!cat.name.trim()) {
+          setError(`${board.title}: Jede Kategorie benötigt einen Namen.`);
+          handleSelectBoard(bIdx);
           return;
+        }
+        for (const cl of cat.clues) {
+          if (
+            (!cl.promptText.trim() && !cl.promptMediaId) ||
+            !cl.answerText.trim()
+          ) {
+            setError(
+              `${board.title} → Feld (${cat.name} • ${cl.points}) benötigt einen Hinweis (Text oder Medium) und eine Antwort.`
+            );
+            setActiveBoardIndex(bIdx);
+            setSelectedCell({ catId: cat.id, clueId: cl.id });
+            return;
+          }
         }
       }
     }
@@ -235,7 +303,7 @@ export const JeopardyEditor: React.FC<JeopardyEditorProps> = ({
           </button>
           <div>
             <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-400">
-              Jeopardy-Editor
+              Jeopardy-Editor (2 Boards)
             </span>
             <h1 className="text-lg font-bold text-white">
               {title || 'Neues Jeopardy-Quiz'}
@@ -351,11 +419,47 @@ export const JeopardyEditor: React.FC<JeopardyEditorProps> = ({
             </div>
           </div>
 
+          {/* Board Tabs (Board 1 vs Board 2 Double Points) */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/70 p-3">
+            <div className="flex flex-wrap items-center gap-2">
+              {data.boards.map((b, idx) => {
+                const active = idx === activeBoardIndex;
+                return (
+                  <button
+                    key={b.id}
+                    type="button"
+                    onClick={() => handleSelectBoard(idx)}
+                    className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-extrabold transition ${
+                      active
+                        ? b.isDoublePoints
+                          ? 'bg-amber-500 text-slate-950 shadow-lg shadow-amber-500/20'
+                          : 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/25'
+                        : 'bg-slate-950 text-slate-400 hover:bg-slate-800 hover:text-white'
+                    }`}
+                  >
+                    {b.isDoublePoints ? (
+                      <Flame className="h-4 w-4" />
+                    ) : (
+                      <Layers className="h-4 w-4" />
+                    )}
+                    {b.title}
+                  </button>
+                );
+              })}
+            </div>
+
+            {currentBoard.isDoublePoints && (
+              <span className="rounded-lg bg-amber-500/15 px-2.5 py-1 text-[11px] font-bold text-amber-300">
+                2× Punkte-Runde nach Abschluss von Board 1
+              </span>
+            )}
+          </div>
+
           {/* Board Grid */}
           <div>
             <div className="mb-3 flex items-center justify-between">
               <h2 className="text-sm font-bold text-slate-200">
-                Jeopardy-Board ({data.categories.length} Kategorien)
+                {currentBoard.title} ({currentBoard.categories.length} Kategorien)
               </h2>
               <button
                 type="button"
@@ -368,7 +472,7 @@ export const JeopardyEditor: React.FC<JeopardyEditorProps> = ({
             </div>
 
             <div className="flex gap-3 overflow-x-auto pb-3">
-              {data.categories.map((cat) => (
+              {currentBoard.categories.map((cat) => (
                 <div
                   key={cat.id}
                   className="w-48 shrink-0 space-y-2 rounded-2xl border border-slate-800 bg-slate-900/60 p-3"
@@ -378,16 +482,16 @@ export const JeopardyEditor: React.FC<JeopardyEditorProps> = ({
                       type="text"
                       value={cat.name}
                       onChange={(e) =>
-                        setData((prev) => ({
-                          ...prev,
-                          categories: prev.categories.map((c) =>
+                        updateCurrentBoard((board) => ({
+                          ...board,
+                          categories: board.categories.map((c) =>
                             c.id === cat.id ? { ...c, name: e.target.value } : c
                           )
                         }))
                       }
                       className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-center text-xs font-bold text-indigo-200 focus:border-indigo-400 focus:outline-none"
                     />
-                    {data.categories.length > 1 && (
+                    {currentBoard.categories.length > 1 && (
                       <button
                         type="button"
                         onClick={() => removeCategory(cat.id)}
@@ -430,9 +534,6 @@ export const JeopardyEditor: React.FC<JeopardyEditorProps> = ({
                             {cl.points}
                           </span>
                           <div className="flex items-center gap-1">
-                            {cl.isBonus && (
-                              <Sparkles className="h-3.5 w-3.5 text-amber-400" />
-                            )}
                             {mAsset?.mediaType === 'image' && (
                               <ImageIcon className="h-3.5 w-3.5 text-emerald-400" />
                             )}
@@ -471,7 +572,7 @@ export const JeopardyEditor: React.FC<JeopardyEditorProps> = ({
               <div className="flex items-center justify-between border-b border-slate-800 pb-3">
                 <div>
                   <p className="text-xs font-semibold text-indigo-400">
-                    {activeCategory.name}
+                    {currentBoard.title} • {activeCategory.name}
                   </p>
                   <h3 className="text-base font-bold text-white">
                     Feld bearbeiten ({activeClue.points} Punkte)
@@ -489,39 +590,22 @@ export const JeopardyEditor: React.FC<JeopardyEditorProps> = ({
                 )}
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-400">
-                    Punktwert
-                  </label>
-                  <input
-                    type="number"
-                    step={50}
-                    value={activeClue.points}
-                    onChange={(e) =>
-                      updateClue(activeCategory.id, activeClue.id, (cl) => ({
-                        ...cl,
-                        points: Number(e.target.value) || 0
-                      }))
-                    }
-                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm font-bold text-amber-300"
-                  />
-                </div>
-
-                <label className="flex cursor-pointer items-center gap-2 self-end rounded-xl border border-slate-800 bg-slate-950 px-3 py-2.5 text-xs font-medium text-amber-200">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(activeClue.isBonus)}
-                    onChange={(e) =>
-                      updateClue(activeCategory.id, activeClue.id, (cl) => ({
-                        ...cl,
-                        isBonus: e.target.checked
-                      }))
-                    }
-                    className="accent-amber-400"
-                  />
-                  Bonus-Feld (2× Punkte)
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-400">
+                  Punktwert
                 </label>
+                <input
+                  type="number"
+                  step={currentBoard.isDoublePoints ? 100 : 50}
+                  value={activeClue.points}
+                  onChange={(e) =>
+                    updateClue(activeCategory.id, activeClue.id, (cl) => ({
+                      ...cl,
+                      points: Number(e.target.value) || 0
+                    }))
+                  }
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm font-bold text-amber-300"
+                />
               </div>
 
               <div>
@@ -620,4 +704,3 @@ export const JeopardyEditor: React.FC<JeopardyEditorProps> = ({
     </div>
   );
 };
-

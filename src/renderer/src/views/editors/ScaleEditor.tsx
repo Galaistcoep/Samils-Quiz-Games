@@ -24,6 +24,7 @@ function uid(): string {
 function createDefaultScaleData(): ScaleQuizData {
   return {
     mode: 'scale',
+    settings: { defaultLives: 3, showPlacedValues: true },
     rounds: [
       {
         id: uid(),
@@ -218,7 +219,7 @@ export const ScaleEditor: React.FC<ScaleEditorProps> = ({
   };
 
   const sortedPreview = activeRound
-    ? [...activeRound.items].sort((a, b) => b.numericValue - a.numericValue)
+    ? [...activeRound.items].sort((a, b) => a.numericValue - b.numericValue)
     : [];
 
   return (
@@ -297,6 +298,55 @@ export const ScaleEditor: React.FC<ScaleEditorProps> = ({
                 placeholder="Kurze Beschreibung…"
                 className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
               />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-rose-400">
+                Standard-Leben pro Skala
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={10}
+                value={data.settings?.defaultLives ?? 3}
+                onChange={(e) =>
+                  setData((prev) => ({
+                    ...prev,
+                    settings: {
+                      ...prev.settings,
+                      showPlacedValues: prev.settings?.showPlacedValues ?? true,
+                      defaultLives: Math.max(
+                        1,
+                        Math.min(10, Number(e.target.value) || 3)
+                      )
+                    }
+                  }))
+                }
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm font-bold text-rose-300"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs font-medium text-emerald-400">
+                Werte auf der Skala anzeigen
+              </label>
+              <label className="flex cursor-pointer items-center justify-between rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-xs text-slate-200">
+                <span>
+                  Werte eingeordneter Optionen im Publikum zeigen (Start-Referenz wird immer gezeigt)
+                </span>
+                <input
+                  type="checkbox"
+                  checked={data.settings?.showPlacedValues ?? true}
+                  onChange={(e) =>
+                    setData((prev) => ({
+                      ...prev,
+                      settings: {
+                        defaultLives: prev.settings?.defaultLives ?? 3,
+                        showPlacedValues: e.target.checked
+                      }
+                    }))
+                  }
+                  className="h-4 w-4 accent-emerald-500"
+                />
+              </label>
             </div>
             <div>
               <MediaPicker
@@ -393,24 +443,8 @@ export const ScaleEditor: React.FC<ScaleEditorProps> = ({
                 <div />
 
                 <div className="sm:col-span-2">
-                  <label className="mb-1 block text-xs text-emerald-400">
-                    Beschriftung OBEN (Höchster Wert)
-                  </label>
-                  <input
-                    type="text"
-                    value={activeRound.topLabel}
-                    onChange={(e) =>
-                      updateRound(activeRound.id, (r) => ({
-                        ...r,
-                        topLabel: e.target.value
-                      }))
-                    }
-                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
-                  />
-                </div>
-                <div className="sm:col-span-2">
                   <label className="mb-1 block text-xs text-sky-400">
-                    Beschriftung UNTEN (Niedrigster Wert)
+                    Beschriftung LINKS / NIEDRIG (low)
                   </label>
                   <input
                     type="text"
@@ -419,6 +453,22 @@ export const ScaleEditor: React.FC<ScaleEditorProps> = ({
                       updateRound(activeRound.id, (r) => ({
                         ...r,
                         bottomLabel: e.target.value
+                      }))
+                    }
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-xs text-emerald-400">
+                    Beschriftung RECHTS / HOCH (high)
+                  </label>
+                  <input
+                    type="text"
+                    value={activeRound.topLabel}
+                    onChange={(e) =>
+                      updateRound(activeRound.id, (r) => ({
+                        ...r,
+                        topLabel: e.target.value
                       }))
                     }
                     className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
@@ -515,7 +565,8 @@ export const ScaleEditor: React.FC<ScaleEditorProps> = ({
                     </div>
 
                     <MediaPicker
-                      label=""
+                      label="Options-Bild hochladen (wird auf der Karte angezeigt)"
+                      allowedTypes={['image']}
                       compact
                       asset={item.mediaId ? (mediaMap[item.mediaId] ?? null) : null}
                       onChange={(asset) => {
@@ -544,12 +595,12 @@ export const ScaleEditor: React.FC<ScaleEditorProps> = ({
 
           {activeRound && (
             <div className="space-y-2 rounded-2xl border border-slate-800 bg-slate-950/80 p-4">
-              <div className="rounded-lg bg-emerald-500/15 px-3 py-1.5 text-center text-xs font-bold uppercase tracking-wider text-emerald-300">
-                ▲ {activeRound.topLabel}
+              <div className="rounded-lg bg-sky-500/15 px-3 py-1.5 text-center text-xs font-bold uppercase tracking-wider text-sky-300">
+                ◀ 1. {activeRound.bottomLabel} (low)
               </div>
 
               <div className="space-y-1.5 py-2">
-                {sortedPreview.map((it) => (
+                {sortedPreview.map((it, idx) => (
                   <div
                     key={it.id}
                     className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs ${
@@ -559,6 +610,7 @@ export const ScaleEditor: React.FC<ScaleEditorProps> = ({
                     }`}
                   >
                     <span className="truncate font-medium">
+                      <strong className="mr-1.5 text-rose-400">#{idx + 1}</strong>
                       {it.isStartingAnchor ? '⚓ ' : ''}
                       {it.label || 'Unbenannt'}
                     </span>
@@ -569,8 +621,8 @@ export const ScaleEditor: React.FC<ScaleEditorProps> = ({
                 ))}
               </div>
 
-              <div className="rounded-lg bg-sky-500/15 px-3 py-1.5 text-center text-xs font-bold uppercase tracking-wider text-sky-300">
-                ▼ {activeRound.bottomLabel}
+              <div className="rounded-lg bg-emerald-500/15 px-3 py-1.5 text-center text-xs font-bold uppercase tracking-wider text-emerald-300">
+                ▶ {sortedPreview.length}. {activeRound.topLabel} (high)
               </div>
             </div>
           )}

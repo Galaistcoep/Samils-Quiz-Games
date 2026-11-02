@@ -6,7 +6,11 @@ import type {
   PublicWeakestLinkState
 } from '@shared/game-state';
 import { formatScaleValue } from '@shared/schema';
-import { findJeopardyClue } from './jeopardy-engine';
+import {
+  findJeopardyClue,
+  getCurrentJeopardyBoard,
+  getJeopardyBuzzerPoints
+} from './jeopardy-engine';
 
 /**
  * Converts the Moderator's authoritative session state into a strictly sanitized,
@@ -15,11 +19,13 @@ import { findJeopardyClue } from './jeopardy-engine';
 export function toPublicGameState(session: FullGameSession): PublicGameState {
   if (session.mode === 'jeopardy') {
     const playedSet = new Set(session.playedClueIds);
+    const currentBoard = getCurrentJeopardyBoard(session);
     let activeClue: PublicJeopardyState['activeClue'] = null;
 
     if (session.activeClue) {
       const found = findJeopardyClue(
         session.data,
+        session.boardIndex,
         session.activeClue.categoryId,
         session.activeClue.clueId
       );
@@ -28,8 +34,12 @@ export function toPublicGameState(session: FullGameSession): PublicGameState {
         activeClue = {
           categoryName: found.categoryName,
           points: session.activeClue.effectivePoints,
-          isBonus: Boolean(found.clue.isBonus),
-          bonusRevealed: session.activeClue.bonusRevealed,
+          buzzerPoints: getJeopardyBuzzerPoints(
+            session.activeClue.effectivePoints
+          ),
+          stage: session.activeClue.stage,
+          turnPlayerId: session.activeClue.turnPlayerId,
+          activeBuzzerPlayerId: session.activeClue.activeBuzzerPlayerId,
           promptText: found.clue.promptText,
           promptMedia: found.clue.promptMediaId
             ? (session.mediaMap[found.clue.promptMediaId] ?? null)
@@ -51,9 +61,13 @@ export function toPublicGameState(session: FullGameSession): PublicGameState {
       quizTitle: session.quizTitle,
       players: session.players,
       chooserPlayerId: session.chooserPlayerId,
+      boardIndex: session.boardIndex,
+      totalBoards: session.data.boards.length,
+      boardTitle: currentBoard.title,
+      isDoublePoints: currentBoard.isDoublePoints,
       phase: session.phase,
       timer: session.timer,
-      categories: session.data.categories.map((cat) => ({
+      categories: currentBoard.categories.map((cat) => ({
         id: cat.id,
         name: cat.name,
         tiles: cat.clues.map((clue) => ({
@@ -82,14 +96,27 @@ export function toPublicGameState(session: FullGameSession): PublicGameState {
       roundTitle: round?.title ?? '',
       topLabel: round?.topLabel ?? 'Höher',
       bottomLabel: round?.bottomLabel ?? 'Tiefer',
-      placedItems: session.placedItems.map((item) => ({
+      showPlacedValues: session.showPlacedValues,
+      totalRoundItems: round?.items.length ?? session.placedItems.length,
+      placedItems: session.placedItems.map((item) => {
+        const isStarter = Boolean(item.isStartingAnchor);
+        const shouldShowValue = isStarter || session.showPlacedValues;
+        return {
+          id: item.id,
+          label: item.label,
+          formattedValue: shouldShowValue
+            ? formatScaleValue(item, unit)
+            : null,
+          media: item.mediaId ? (session.mediaMap[item.mediaId] ?? null) : null,
+          isStartingAnchor: isStarter
+        };
+      }),
+      poolItems: session.remainingItems.map((item) => ({
         id: item.id,
         label: item.label,
-        formattedValue: formatScaleValue(item, unit),
         media: item.mediaId ? (session.mediaMap[item.mediaId] ?? null) : null
       })),
-      remainingCount:
-        session.remainingItems.length + (session.currentItem ? 1 : 0),
+      remainingCount: session.remainingItems.length,
       currentItem: session.currentItem
         ? {
             id: session.currentItem.id,
@@ -97,13 +124,17 @@ export function toPublicGameState(session: FullGameSession): PublicGameState {
             media: session.currentItem.mediaId
               ? (session.mediaMap[session.currentItem.mediaId] ?? null)
               : null,
-            formattedValue: isRevealed
-              ? formatScaleValue(session.currentItem, unit)
-              : null
+            formattedValue:
+              isRevealed &&
+              session.lastPlacementCorrect &&
+              session.showPlacedValues
+                ? formatScaleValue(session.currentItem, unit)
+                : null
           }
         : null,
       candidateSlotIndex: session.candidateSlotIndex,
       lastPlacementCorrect: session.lastPlacementCorrect,
+      lastRoundResults: session.lastRoundResults,
       phase: session.phase
     };
 

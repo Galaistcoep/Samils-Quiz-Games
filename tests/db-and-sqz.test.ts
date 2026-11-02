@@ -153,25 +153,32 @@ describe('SQLite Repositories, Media Vault & .sqz Sharing', () => {
       config: {
         mode: 'jeopardy',
         settings: { deductOnWrong: true, timerSeconds: 25 },
-        categories: [
+        boards: [
           {
-            id: 'cat-1',
-            name: 'Multimedia',
-            clues: [
+            id: 'board-1',
+            title: '1. Board (Standard)',
+            isDoublePoints: false,
+            categories: [
               {
-                id: 'c-1',
-                points: 100,
-                promptText: 'Höre genau hin!',
-                promptMediaId: audAsset.id,
-                answerText: 'Titelmelodie'
-              },
-              {
-                id: 'c-2',
-                points: 200,
-                promptText: 'Welche Szene ist das?',
-                promptMediaId: vidAsset.id,
-                answerText: 'Filmszene',
-                answerMediaId: imgAsset.id
+                id: 'cat-1',
+                name: 'Multimedia',
+                clues: [
+                  {
+                    id: 'c-1',
+                    points: 100,
+                    promptText: 'Höre genau hin!',
+                    promptMediaId: audAsset.id,
+                    answerText: 'Titelmelodie'
+                  },
+                  {
+                    id: 'c-2',
+                    points: 200,
+                    promptText: 'Welche Szene ist das?',
+                    promptMediaId: vidAsset.id,
+                    answerText: 'Filmszene',
+                    answerMediaId: imgAsset.id
+                  }
+                ]
               }
             ]
           }

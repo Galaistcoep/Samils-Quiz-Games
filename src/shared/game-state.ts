@@ -38,11 +38,19 @@ export interface TimerState {
 // Authoritative Moderator Session State (contains private answers/values)
 // ---------------------------------------------------------------------------
 
+export type JeopardyClueStage =
+  | 'TURN_ATTEMPT'
+  | 'BUZZER_OPEN'
+  | 'BUZZER_ATTEMPT'
+  | 'RESOLVED';
+
 export interface JeopardyActiveClueState {
   categoryId: string;
   clueId: string;
   effectivePoints: number;
-  bonusRevealed: boolean;
+  stage: JeopardyClueStage;
+  turnPlayerId: string | null;
+  activeBuzzerPlayerId: string | null;
   answerRevealed: boolean;
   attemptedPlayerIds: string[];
   awardedPlayerId: string | null;
@@ -56,10 +64,21 @@ export interface JeopardySessionState {
   mediaMap: Record<string, MediaAssetRef>;
   players: SessionPlayer[];
   chooserPlayerId: string | null;
+  boardIndex: number;
   playedClueIds: string[];
   activeClue: JeopardyActiveClueState | null;
   timer: TimerState | null;
-  phase: 'BOARD' | 'CLUE' | 'FINISHED';
+  phase: 'BOARD' | 'CLUE' | 'BOARD_SUMMARY' | 'FINISHED';
+}
+
+export interface ScaleRoundResultEntry {
+  playerId: string;
+  playerName: string;
+  avatar: string;
+  color: string;
+  pointsAwarded: number;
+  survived: boolean;
+  eliminatedCycle: number | null;
 }
 
 export interface ScaleSessionState {
@@ -69,8 +88,14 @@ export interface ScaleSessionState {
   data: ScaleQuizData;
   mediaMap: Record<string, MediaAssetRef>;
   players: SessionPlayer[];
+  startingLivesPerRound: number;
+  showPlacedValues: boolean;
   activePlayerIndex: number;
   roundIndex: number;
+  turnCycle: number;
+  turnsTakenInCycle: number;
+  eliminationCycleByPlayerId: Record<string, number>;
+  lastRoundResults: ScaleRoundResultEntry[] | null;
   placedItems: ScaleItem[]; // Sorted ascending by numericValue (index 0 = lowest, last = highest)
   remainingItems: ScaleItem[];
   currentItem: ScaleItem | null;
@@ -118,7 +143,11 @@ export interface PublicJeopardyState {
   quizTitle: string;
   players: SessionPlayer[];
   chooserPlayerId: string | null;
-  phase: 'BOARD' | 'CLUE' | 'FINISHED';
+  boardIndex: number;
+  totalBoards: number;
+  boardTitle: string;
+  isDoublePoints: boolean;
+  phase: 'BOARD' | 'CLUE' | 'BOARD_SUMMARY' | 'FINISHED';
   timer: TimerState | null;
   categories: Array<{
     id: string;
@@ -132,8 +161,10 @@ export interface PublicJeopardyState {
   activeClue: {
     categoryName: string;
     points: number;
-    isBonus: boolean;
-    bonusRevealed: boolean;
+    buzzerPoints: number;
+    stage: JeopardyClueStage;
+    turnPlayerId: string | null;
+    activeBuzzerPlayerId: string | null;
     promptText: string;
     promptMedia: MediaAssetRef | null;
     answerRevealed: boolean;
@@ -147,9 +178,16 @@ export interface PublicJeopardyState {
 export interface PublicScalePlacedItem {
   id: string;
   label: string;
-  formattedValue: string;
+  formattedValue: string | null;
   media: MediaAssetRef | null;
+  isStartingAnchor?: boolean;
   isNewest?: boolean;
+}
+
+export interface PublicScalePoolItem {
+  id: string;
+  label: string;
+  media: MediaAssetRef | null;
 }
 
 export interface PublicScaleState {
@@ -162,17 +200,21 @@ export interface PublicScaleState {
   roundTitle: string;
   topLabel: string;
   bottomLabel: string;
-  placedItems: PublicScalePlacedItem[]; // Sorted ascending (0 = bottom/lowest, last = top/highest)
+  showPlacedValues: boolean;
+  totalRoundItems: number;
+  placedItems: PublicScalePlacedItem[]; // Sorted ascending (0 = left/lowest, last = right/highest)
+  poolItems: PublicScalePoolItem[];
   remainingCount: number;
   currentItem: {
     id: string;
     label: string;
     media: MediaAssetRef | null;
-    // Only populated in 'REVEALED' phase!
+    // Only populated in 'REVEALED' phase when showPlacedValues is true!
     formattedValue: string | null;
   } | null;
   candidateSlotIndex: number | null;
   lastPlacementCorrect: boolean | null;
+  lastRoundResults: ScaleRoundResultEntry[] | null;
   phase: 'PLACING' | 'REVEALED' | 'ROUND_SUMMARY' | 'FINISHED';
 }
 

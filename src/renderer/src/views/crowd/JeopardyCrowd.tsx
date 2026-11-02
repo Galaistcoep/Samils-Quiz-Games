@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion } from 'motion/react';
-import { Sparkles } from 'lucide-react';
+import { Bell, Flame, UserCheck } from 'lucide-react';
 import type { CrowdMediaCommand, PublicJeopardyState } from '@shared/game-state';
 import { StageMediaView } from '../../components/media/StageMediaView';
 
@@ -11,10 +11,45 @@ interface Props {
 
 export const JeopardyCrowd: React.FC<Props> = ({ state, incomingCommand }) => {
   return (
-    <div className="flex h-full flex-col justify-between gap-6 p-7">
-      {/* Main Board or Active Clue */}
+    <div className="flex h-full flex-col justify-between gap-5 p-7">
+      {/* Top Board Status Banner */}
+      {state.totalBoards > 1 && (
+        <div className="flex items-center justify-center">
+          <span
+            className={`inline-flex items-center gap-2 rounded-2xl border px-5 py-1.5 text-xs font-black uppercase tracking-[0.2em] shadow-lg ${
+              state.isDoublePoints
+                ? 'border-amber-400/50 bg-amber-500/20 text-amber-300'
+                : 'border-indigo-400/40 bg-indigo-950/60 text-indigo-300'
+            }`}
+          >
+            {state.isDoublePoints && <Flame className="h-4 w-4 text-amber-400" />}
+            {state.boardTitle} ({state.boardIndex + 1}/{state.totalBoards})
+          </span>
+        </div>
+      )}
+
+      {/* Main Board, Board Transition, or Active Clue */}
       <div className="flex flex-1 items-center justify-center overflow-hidden">
-        {state.phase === 'BOARD' || !state.activeClue ? (
+        {state.phase === 'BOARD_SUMMARY' ? (
+          <motion.div
+            initial={{ scale: 0.9, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            className="flex max-w-3xl flex-col items-center justify-center rounded-3xl border-2 border-amber-400/50 bg-slate-900/90 px-12 py-12 text-center shadow-2xl"
+          >
+            <div className="mb-4 flex h-20 w-20 items-center justify-center rounded-3xl bg-amber-500/20 text-amber-400 ring-2 ring-amber-400/40">
+              <Flame className="h-11 w-11" />
+            </div>
+            <p className="text-sm font-black uppercase tracking-[0.25em] text-amber-400">
+              1. Board abgeschlossen!
+            </p>
+            <h1 className="mt-2 text-5xl font-black text-white">
+              Bereit für Runde 2: Doppelte Punkte!
+            </h1>
+            <p className="mt-3 text-lg text-slate-300">
+              Auf dem zweiten Board zählen alle Felder das Doppelte.
+            </p>
+          </motion.div>
+        ) : state.phase === 'BOARD' || !state.activeClue ? (
           <div
             style={{
               gridTemplateColumns: `repeat(${state.categories.length}, minmax(0, 1fr))`
@@ -35,7 +70,9 @@ export const JeopardyCrowd: React.FC<Props> = ({ state, incomingCommand }) => {
                     className={`flex flex-1 items-center justify-center rounded-2xl border transition-all duration-300 ${
                       t.played
                         ? 'border-slate-800/40 bg-slate-900/25'
-                        : 'border-indigo-500/40 bg-gradient-to-br from-slate-900/95 to-indigo-950/75 shadow-lg shadow-indigo-950/40'
+                        : state.isDoublePoints
+                          ? 'border-amber-500/40 bg-gradient-to-br from-slate-900/95 to-amber-950/50 shadow-lg shadow-amber-950/30'
+                          : 'border-indigo-500/40 bg-gradient-to-br from-slate-900/95 to-indigo-950/75 shadow-lg shadow-indigo-950/40'
                     }`}
                   >
                     {!t.played && (
@@ -60,13 +97,14 @@ export const JeopardyCrowd: React.FC<Props> = ({ state, incomingCommand }) => {
               <span className="rounded-xl bg-indigo-500/20 px-4 py-1.5 text-sm font-extrabold uppercase tracking-widest text-indigo-300">
                 {state.activeClue.categoryName}
               </span>
-              <span className="rounded-xl bg-amber-500/20 px-4 py-1.5 text-sm font-black text-amber-300">
-                {state.activeClue.points} Punkte
-              </span>
-              {state.activeClue.bonusRevealed && (
-                <span className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 px-4 py-1.5 text-sm font-black text-slate-950 shadow-lg">
-                  <Sparkles className="h-4 w-4" />
-                  BONUS-FELD!
+              {state.activeClue.stage === 'BUZZER_OPEN' ||
+              state.activeClue.stage === 'BUZZER_ATTEMPT' ? (
+                <span className="rounded-xl bg-amber-500/25 px-4 py-1.5 text-sm font-black text-amber-300 ring-1 ring-amber-400/50">
+                  Buzzer: {state.activeClue.buzzerPoints} Punkte (½ von {state.activeClue.points})
+                </span>
+              ) : (
+                <span className="rounded-xl bg-amber-500/20 px-4 py-1.5 text-sm font-black text-amber-300">
+                  {state.activeClue.points} Punkte
                 </span>
               )}
               {state.timer && (
@@ -81,6 +119,49 @@ export const JeopardyCrowd: React.FC<Props> = ({ state, incomingCommand }) => {
                 </span>
               )}
             </div>
+
+            {/* Active Turn / Buzzer Stage Banner */}
+            {(() => {
+              const turnPlayer = state.players.find(
+                (p) => p.id === state.activeClue?.turnPlayerId
+              );
+              const buzzerPlayer = state.players.find(
+                (p) => p.id === state.activeClue?.activeBuzzerPlayerId
+              );
+
+              if (state.activeClue.stage === 'TURN_ATTEMPT' && turnPlayer) {
+                return (
+                  <div className="inline-flex items-center gap-2.5 rounded-2xl border border-indigo-400/50 bg-indigo-950/60 px-5 py-2 text-sm font-extrabold text-indigo-200 shadow-lg">
+                    <UserCheck className="h-4 w-4 text-indigo-400" />
+                    <span>
+                      Am Zug: <strong>{turnPlayer.avatar} {turnPlayer.name}</strong> ({state.activeClue.points} Pkt.)
+                    </span>
+                  </div>
+                );
+              }
+
+              if (state.activeClue.stage === 'BUZZER_OPEN') {
+                return (
+                  <div className="inline-flex animate-pulse items-center gap-2.5 rounded-2xl border-2 border-amber-400 bg-amber-500/20 px-6 py-2.5 text-base font-black uppercase tracking-wider text-amber-300 shadow-lg">
+                    <Bell className="h-5 w-5 text-amber-300" />
+                    <span>Buzzer frei für alle! ({state.activeClue.buzzerPoints} Punkte)</span>
+                  </div>
+                );
+              }
+
+              if (state.activeClue.stage === 'BUZZER_ATTEMPT' && buzzerPlayer) {
+                return (
+                  <div className="inline-flex items-center gap-2.5 rounded-2xl border-2 border-amber-400 bg-amber-950/70 px-6 py-2.5 text-base font-black text-amber-200 shadow-lg">
+                    <Bell className="h-5 w-5 text-amber-400" />
+                    <span>
+                      Gebuzzert: <strong>{buzzerPlayer.avatar} {buzzerPlayer.name}</strong> ({state.activeClue.buzzerPoints} Pkt.)
+                    </span>
+                  </div>
+                );
+              }
+
+              return null;
+            })()}
 
             {state.activeClue.promptText && (
               <p className="max-w-4xl text-3xl font-extrabold leading-snug text-white lg:text-4xl">
@@ -129,6 +210,14 @@ export const JeopardyCrowd: React.FC<Props> = ({ state, incomingCommand }) => {
       <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-center gap-4">
         {state.players.map((p) => {
           const isChooser = state.chooserPlayerId === p.id && state.phase === 'BOARD';
+          const isTurnResponder =
+            state.phase === 'CLUE' &&
+            state.activeClue?.stage === 'TURN_ATTEMPT' &&
+            state.activeClue?.turnPlayerId === p.id;
+          const isBuzzerResponder =
+            state.phase === 'CLUE' &&
+            state.activeClue?.stage === 'BUZZER_ATTEMPT' &&
+            state.activeClue?.activeBuzzerPlayerId === p.id;
           const attemptedWrong =
             state.activeClue?.attemptedPlayerIds.includes(p.id) &&
             state.activeClue?.awardedPlayerId !== p.id;
@@ -140,20 +229,28 @@ export const JeopardyCrowd: React.FC<Props> = ({ state, incomingCommand }) => {
               style={{
                 borderColor: solved
                   ? '#34d399'
-                  : attemptedWrong
-                    ? '#f43f5e'
-                    : isChooser
-                      ? p.color
-                      : 'rgba(51,65,85,0.8)'
+                  : isBuzzerResponder
+                    ? '#fbbf24'
+                    : isTurnResponder
+                      ? '#818cf8'
+                      : attemptedWrong
+                        ? '#f43f5e'
+                        : isChooser
+                          ? p.color
+                          : 'rgba(51,65,85,0.8)'
               }}
               className={`flex min-w-[200px] items-center justify-between gap-4 rounded-2xl border-2 bg-slate-900/90 px-5 py-3 shadow-lg transition ${
                 solved
                   ? 'bg-emerald-950/40 scale-105'
-                  : attemptedWrong
-                    ? 'opacity-55'
-                    : isChooser
-                      ? 'ring-2 ring-white/20'
-                      : ''
+                  : isBuzzerResponder
+                    ? 'bg-amber-950/50 scale-105 ring-2 ring-amber-400/40'
+                    : isTurnResponder
+                      ? 'bg-indigo-950/50 scale-105 ring-2 ring-indigo-400/40'
+                      : attemptedWrong
+                        ? 'opacity-55'
+                        : isChooser
+                          ? 'ring-2 ring-white/20'
+                          : ''
               }`}
             >
               <div className="flex items-center gap-3">
@@ -162,7 +259,17 @@ export const JeopardyCrowd: React.FC<Props> = ({ state, incomingCommand }) => {
                   <p className="text-base font-extrabold text-white">{p.name}</p>
                   {isChooser && (
                     <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-300">
-                      Wählt aus
+                      Am Zug
+                    </p>
+                  )}
+                  {isTurnResponder && (
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-300">
+                      Antwortet (Volle Pkt.)
+                    </p>
+                  )}
+                  {isBuzzerResponder && (
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                      Gebuzzert (½ Pkt.)
                     </p>
                   )}
                 </div>
@@ -181,4 +288,3 @@ export const JeopardyCrowd: React.FC<Props> = ({ state, incomingCommand }) => {
     </div>
   );
 };
-

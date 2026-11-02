@@ -8,7 +8,8 @@ import {
   type UpsertQuizInput,
   UpsertQuizInputSchema,
   countQuizQuestions,
-  extractQuizMediaIds
+  extractQuizMediaIds,
+  migrateLegacyJeopardyConfig
 } from '@shared/schema';
 import { type AppDatabase, withTransaction } from '../database';
 import type { MediaRepository } from './media-repo';
@@ -65,7 +66,9 @@ export class QuizRepository {
       .get(id) as QuizRow | undefined;
     if (!row) return null;
 
-    const config = QuizConfigSchema.parse(JSON.parse(row.config_json));
+    const config = QuizConfigSchema.parse(
+      migrateLegacyJeopardyConfig(JSON.parse(row.config_json))
+    );
     const mediaIds = extractQuizMediaIds(config, row.cover_media_id);
     const mediaMap = this.mediaRepo.getMapByIds(mediaIds);
 
@@ -187,130 +190,263 @@ export class QuizRepository {
       {
         title: 'Nerd- & Popkultur Jeopardy',
         description:
-          'Klassisches 4×4 Jeopardy-Board rund um Gaming, Filme, Geografie & Kurioses.',
+          '2 Jeopardy-Boards (Standard + Doppelte Punkte) rund um Gaming, Filme, Geografie, Musik & Wissenschaft.',
         author: 'Samil',
         config: {
           mode: 'jeopardy',
           settings: { deductOnWrong: true, timerSeconds: 30 },
-          categories: [
+          boards: [
             {
               id: randomUUID(),
-              name: 'Gaming-Klassiker',
-              clues: [
+              title: '1. Board (Standard)',
+              isDoublePoints: false,
+              categories: [
                 {
                   id: randomUUID(),
-                  points: 100,
-                  promptText: 'In welchem Spiel baut man aus Blöcken und kämpft gegen den Enderdrachen?',
-                  answerText: 'Minecraft'
+                  name: 'Gaming-Klassiker',
+                  clues: [
+                    {
+                      id: randomUUID(),
+                      points: 100,
+                      promptText: 'In welchem Spiel baut man aus Blöcken und kämpft gegen den Enderdrachen?',
+                      answerText: 'Minecraft'
+                    },
+                    {
+                      id: randomUUID(),
+                      points: 200,
+                      promptText: 'Wie heißt die Heimatstadt von CJ in GTA: San Andreas?',
+                      answerText: 'Los Santos'
+                    },
+                    {
+                      id: randomUUID(),
+                      points: 300,
+                      promptText: 'Welches Studio entwickelte „The Witcher 3: Wild Hunt“?',
+                      answerText: 'CD Projekt Red'
+                    },
+                    {
+                      id: randomUUID(),
+                      points: 400,
+                      promptText: 'In welchem Jahr erschien der Nintendo GameCube erstmals in Japan und Nordamerika?',
+                      answerText: '2001'
+                    }
+                  ]
                 },
                 {
                   id: randomUUID(),
-                  points: 200,
-                  promptText: 'Wie heißt die Heimatstadt von CJ in GTA: San Andreas?',
-                  answerText: 'Los Santos'
+                  name: 'Kino & Serien',
+                  clues: [
+                    {
+                      id: randomUUID(),
+                      points: 100,
+                      promptText: 'Welche Farbe hat die Pille, die Neo in „Matrix“ schluckt, um die Wahrheit zu sehen?',
+                      answerText: 'Rot'
+                    },
+                    {
+                      id: randomUUID(),
+                      points: 200,
+                      promptText: 'Wie heißt das fiktive Fast-Food-Restaurant von Gus Fring in „Breaking Bad“?',
+                      answerText: 'Los Pollos Hermanos'
+                    },
+                    {
+                      id: randomUUID(),
+                      points: 300,
+                      promptText: 'Welcher Regisseur inszenierte „Inception“, „Interstellar“ und „Oppenheimer“?',
+                      answerText: 'Christopher Nolan'
+                    },
+                    {
+                      id: randomUUID(),
+                      points: 400,
+                      promptText: 'Welcher südkoreanische Film gewann 2020 als erster nicht-englischsprachiger Film den Oscar als „Bester Film“?',
+                      answerText: 'Parasite'
+                    }
+                  ]
                 },
                 {
                   id: randomUUID(),
-                  points: 300,
-                  promptText: 'Welches Studio entwickelte „The Witcher 3: Wild Hunt“?',
-                  answerText: 'CD Projekt Red',
-                  isBonus: true
+                  name: 'Weltwissen',
+                  clues: [
+                    {
+                      id: randomUUID(),
+                      points: 100,
+                      promptText: 'Welches ist flächenmäßig das kleinste Bundesland Deutschlands?',
+                      answerText: 'Bremen'
+                    },
+                    {
+                      id: randomUUID(),
+                      points: 200,
+                      promptText: 'Wie heißt die Hauptstadt von Australien?',
+                      answerText: 'Canberra'
+                    },
+                    {
+                      id: randomUUID(),
+                      points: 300,
+                      promptText: 'Welches chemische Element trägt das Symbol „Au“?',
+                      answerText: 'Gold (Aurum)'
+                    },
+                    {
+                      id: randomUUID(),
+                      points: 400,
+                      promptText: 'Wie viele Zeitzonen umfasst das Staatsgebiet von Frankreich (inkl. Überseegebiete)?',
+                      answerText: '12 Zeitzonen'
+                    }
+                  ]
                 },
                 {
                   id: randomUUID(),
-                  points: 400,
-                  promptText: 'In welchem Jahr erschien der Nintendo GameCube erstmals in Japan und Nordamerika?',
-                  answerText: '2001'
+                  name: 'Essen & Alltag',
+                  clues: [
+                    {
+                      id: randomUUID(),
+                      points: 100,
+                      promptText: 'Aus welcher Kichererbsen-Basis wird klassischer Hummus zubereitet (plus Sesampaste)?',
+                      answerText: 'Kichererbsen & Tahini'
+                    },
+                    {
+                      id: randomUUID(),
+                      points: 200,
+                      promptText: 'Welche Frucht ist botanisch gesehen eine Beere, die Erdbeere aber nicht: Banane oder Himbeere?',
+                      answerText: 'Die Banane'
+                    },
+                    {
+                      id: randomUUID(),
+                      points: 300,
+                      promptText: 'Aus welchem Land stammt ursprünglich das Gericht „Poutine“?',
+                      answerText: 'Kanada'
+                    },
+                    {
+                      id: randomUUID(),
+                      points: 400,
+                      promptText: 'Welches Gewürz wird aus den Stempelfäden einer Krokus-Art gewonnen?',
+                      answerText: 'Safran'
+                    }
+                  ]
                 }
               ]
             },
             {
               id: randomUUID(),
-              name: 'Kino & Serien',
-              clues: [
+              title: '2. Board (Doppelte Punkte)',
+              isDoublePoints: true,
+              categories: [
                 {
                   id: randomUUID(),
-                  points: 100,
-                  promptText: 'Welche Farbe hat die Pille, die Neo in „Matrix“ schluckt, um die Wahrheit zu sehen?',
-                  answerText: 'Rot'
+                  name: 'Tech & Internet',
+                  clues: [
+                    {
+                      id: randomUUID(),
+                      points: 200,
+                      promptText: 'Wofür steht die Abkürzung „HTTP“ im Web?',
+                      answerText: 'Hypertext Transfer Protocol'
+                    },
+                    {
+                      id: randomUUID(),
+                      points: 400,
+                      promptText: 'In welchem Jahr wurde das erste iPhone von Steve Jobs vorgestellt?',
+                      answerText: '2007'
+                    },
+                    {
+                      id: randomUUID(),
+                      points: 600,
+                      promptText: 'Wie hieß das soziale Netzwerk, das vor Facebook in Deutschland als „SchülerVZ / StudiVZ“ bekannt war, mit Gründer-Vorbild aus den USA?',
+                      answerText: 'Facebook (bzw. MySpace)'
+                    },
+                    {
+                      id: randomUUID(),
+                      points: 800,
+                      promptText: 'Wie heißt das Maskottchen des Betriebssystems Linux?',
+                      answerText: 'Tux (der Pinguin)'
+                    }
+                  ]
                 },
                 {
                   id: randomUUID(),
-                  points: 200,
-                  promptText: 'Wie heißt das fiktive Fast-Food-Restaurant von Gus Fring in „Breaking Bad“?',
-                  answerText: 'Los Pollos Hermanos'
+                  name: 'Musik & Hits',
+                  clues: [
+                    {
+                      id: randomUUID(),
+                      points: 200,
+                      promptText: 'Welche Band veröffentlichte 1975 den legendären sechsminütigen Song „Bohemian Rhapsody“?',
+                      answerText: 'Queen'
+                    },
+                    {
+                      id: randomUUID(),
+                      points: 400,
+                      promptText: 'Welcher Künstler hält mit dem Album „Thriller“ den Rekord für das meistverkaufte Musikalbum aller Zeiten?',
+                      answerText: 'Michael Jackson'
+                    },
+                    {
+                      id: randomUUID(),
+                      points: 600,
+                      promptText: 'Aus welcher schwedischen Stadt stammt die Popgruppe ABBA ursprünglich (Eurovision-Sieg 1974 in Brighton)?',
+                      answerText: 'Stockholm'
+                    },
+                    {
+                      id: randomUUID(),
+                      points: 800,
+                      promptText: 'Wie viele Tasten hat ein klassisches Konzertklavier (Standard)?',
+                      answerText: '88 Tasten'
+                    }
+                  ]
                 },
                 {
                   id: randomUUID(),
-                  points: 300,
-                  promptText: 'Welcher Regisseur inszenierte „Inception“, „Interstellar“ und „Oppenheimer“?',
-                  answerText: 'Christopher Nolan'
+                  name: 'Weltraum & Natur',
+                  clues: [
+                    {
+                      id: randomUUID(),
+                      points: 200,
+                      promptText: 'Welcher Planet unseres Sonnensystems ist für sein ausgeprägtes Ringsystem bekannt?',
+                      answerText: 'Saturn'
+                    },
+                    {
+                      id: randomUUID(),
+                      points: 400,
+                      promptText: 'Wie lange benötigt das Licht der Sonne ungefähr bis zur Erde?',
+                      answerText: 'Ca. 8 Minuten und 20 Sekunden'
+                    },
+                    {
+                      id: randomUUID(),
+                      points: 600,
+                      promptText: 'Welches ist das schnellste Landtier der Erde?',
+                      answerText: 'Gepard'
+                    },
+                    {
+                      id: randomUUID(),
+                      points: 800,
+                      promptText: 'Wie heißt die uns nächstgelegene große Spiralgalaxie?',
+                      answerText: 'Andromedagalaxie'
+                    }
+                  ]
                 },
                 {
                   id: randomUUID(),
-                  points: 400,
-                  promptText: 'Welcher südkoreanische Film gewann 2020 als erster nicht-englischsprachiger Film den Oscar als „Bester Film“?',
-                  answerText: 'Parasite'
-                }
-              ]
-            },
-            {
-              id: randomUUID(),
-              name: 'Weltwissen',
-              clues: [
-                {
-                  id: randomUUID(),
-                  points: 100,
-                  promptText: 'Welches ist flächenmäßig das kleinste Bundesland Deutschlands?',
-                  answerText: 'Bremen'
-                },
-                {
-                  id: randomUUID(),
-                  points: 200,
-                  promptText: 'Wie heißt die Hauptstadt von Australien?',
-                  answerText: 'Canberra'
-                },
-                {
-                  id: randomUUID(),
-                  points: 300,
-                  promptText: 'Welches chemische Element trägt das Symbol „Au“?',
-                  answerText: 'Gold (Aurum)'
-                },
-                {
-                  id: randomUUID(),
-                  points: 400,
-                  promptText: 'Wie viele Zeitzonen umfasst das Staatsgebiet von Frankreich (inkl. Überseegebiete)?',
-                  answerText: '12 Zeitzonen'
-                }
-              ]
-            },
-            {
-              id: randomUUID(),
-              name: 'Essen & Alltag',
-              clues: [
-                {
-                  id: randomUUID(),
-                  points: 100,
-                  promptText: 'Aus welcher Kichererbsen-Basis wird klassischer Hummus zubereitet (plus Sesampaste)?',
-                  answerText: 'Kichererbsen & Tahini'
-                },
-                {
-                  id: randomUUID(),
-                  points: 200,
-                  promptText: 'Welche Frucht ist botanisch gesehen eine Beere, die Erdbeere aber nicht: Banane oder Himbeere?',
-                  answerText: 'Die Banane'
-                },
-                {
-                  id: randomUUID(),
-                  points: 300,
-                  promptText: 'Aus welchem Land stammt ursprünglich das Gericht „Poutine“?',
-                  answerText: 'Kanada'
-                },
-                {
-                  id: randomUUID(),
-                  points: 400,
-                  promptText: 'Welches Gewürz wird aus den Stempelfäden einer Krokus-Art gewonnen?',
-                  answerText: 'Safran'
+                  name: 'Sport & Rekorde',
+                  clues: [
+                    {
+                      id: randomUUID(),
+                      points: 200,
+                      promptText: 'Wie viele Ringe sind auf der olympischen Flagge zu sehen?',
+                      answerText: '5 Ringe'
+                    },
+                    {
+                      id: randomUUID(),
+                      points: 400,
+                      promptText: 'Über welche exakte Distanz (in km) geht ein offizieller Marathonlauf?',
+                      answerText: '42,195 km'
+                    },
+                    {
+                      id: randomUUID(),
+                      points: 600,
+                      promptText: 'Welches Land hat bisher die meisten Fußball-Weltmeisterschaften der Männer gewonnen?',
+                      answerText: 'Brasilien (5 Titel)'
+                    },
+                    {
+                      id: randomUUID(),
+                      points: 800,
+                      promptText: 'Bei welcher Rekordzeit (in Sekunden) liegt Usain Bolts 100-Meter-Weltrekord von Berlin 2009?',
+                      answerText: '9,58 Sekunden'
+                    }
+                  ]
                 }
               ]
             }
@@ -324,6 +460,7 @@ export class QuizRepository {
         author: 'Samil',
         config: {
           mode: 'scale',
+          settings: { defaultLives: 3, showPlacedValues: true },
           rounds: [
             {
               id: randomUUID(),

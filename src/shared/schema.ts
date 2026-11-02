@@ -31,8 +31,7 @@ export const JeopardyClueSchema = z.object({
   promptMediaId: z.string().nullable().optional(),
   answerText: z.string(),
   answerMediaId: z.string().nullable().optional(),
-  moderatorNotes: z.string().optional(),
-  isBonus: z.boolean().optional()
+  moderatorNotes: z.string().optional()
 });
 export type JeopardyClue = z.infer<typeof JeopardyClueSchema>;
 
@@ -43,13 +42,21 @@ export const JeopardyCategorySchema = z.object({
 });
 export type JeopardyCategory = z.infer<typeof JeopardyCategorySchema>;
 
+export const JeopardyBoardSchema = z.object({
+  id: z.string().min(1),
+  title: z.string().min(1),
+  isDoublePoints: z.boolean().default(false),
+  categories: z.array(JeopardyCategorySchema)
+});
+export type JeopardyBoard = z.infer<typeof JeopardyBoardSchema>;
+
 export const JeopardyQuizDataSchema = z.object({
   mode: z.literal('jeopardy'),
   settings: z.object({
     deductOnWrong: z.boolean().default(true),
     timerSeconds: z.number().int().positive().nullable().default(null)
   }),
-  categories: z.array(JeopardyCategorySchema)
+  boards: z.array(JeopardyBoardSchema).min(1)
 });
 export type JeopardyQuizData = z.infer<typeof JeopardyQuizDataSchema>;
 
@@ -78,6 +85,12 @@ export type ScaleRound = z.infer<typeof ScaleRoundSchema>;
 
 export const ScaleQuizDataSchema = z.object({
   mode: z.literal('scale'),
+  settings: z
+    .object({
+      defaultLives: z.number().int().min(1).max(10).default(3),
+      showPlacedValues: z.boolean().default(true)
+    })
+    .default({ defaultLives: 3, showPlacedValues: true }),
   rounds: z.array(ScaleRoundSchema)
 });
 export type ScaleQuizData = z.infer<typeof ScaleQuizDataSchema>;
@@ -110,6 +123,36 @@ export type WeakestLinkQuizData = z.infer<typeof WeakestLinkQuizDataSchema>;
 // ---------------------------------------------------------------------------
 // Polymorphic Quiz Config & Document
 // ---------------------------------------------------------------------------
+export function migrateLegacyJeopardyConfig(raw: unknown): unknown {
+  if (
+    raw &&
+    typeof raw === 'object' &&
+    'mode' in raw &&
+    (raw as { mode?: unknown }).mode === 'jeopardy' &&
+    !('boards' in raw) &&
+    'categories' in raw &&
+    Array.isArray((raw as { categories?: unknown }).categories)
+  ) {
+    const legacy = raw as {
+      settings?: unknown;
+      categories: JeopardyCategory[];
+    };
+    return {
+      mode: 'jeopardy',
+      settings: legacy.settings ?? { deductOnWrong: true, timerSeconds: null },
+      boards: [
+        {
+          id: 'board-1',
+          title: '1. Board (Standard)',
+          isDoublePoints: false,
+          categories: legacy.categories
+        }
+      ]
+    };
+  }
+  return raw;
+}
+
 export const QuizConfigSchema = z.discriminatedUnion('mode', [
   JeopardyQuizDataSchema,
   ScaleQuizDataSchema,
@@ -219,10 +262,12 @@ export function extractQuizMediaIds(
   if (coverMediaId) ids.add(coverMediaId);
 
   if (config.mode === 'jeopardy') {
-    for (const cat of config.categories) {
-      for (const clue of cat.clues) {
-        if (clue.promptMediaId) ids.add(clue.promptMediaId);
-        if (clue.answerMediaId) ids.add(clue.answerMediaId);
+    for (const board of config.boards) {
+      for (const cat of board.categories) {
+        for (const clue of cat.clues) {
+          if (clue.promptMediaId) ids.add(clue.promptMediaId);
+          if (clue.answerMediaId) ids.add(clue.answerMediaId);
+        }
       }
     }
   } else if (config.mode === 'scale') {
@@ -243,7 +288,11 @@ export function extractQuizMediaIds(
 
 export function countQuizQuestions(config: QuizConfig): number {
   if (config.mode === 'jeopardy') {
-    return config.categories.reduce((acc, c) => acc + c.clues.length, 0);
+    return config.boards.reduce(
+      (boardAcc, b) =>
+        boardAcc + b.categories.reduce((catAcc, c) => catAcc + c.clues.length, 0),
+      0
+    );
   }
   if (config.mode === 'scale') {
     return config.rounds.reduce((acc, r) => acc + r.items.length, 0);

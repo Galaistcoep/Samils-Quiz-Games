@@ -7,7 +7,10 @@ import type {
 } from '@shared/game-state';
 import type { QuizDocument } from '@shared/schema';
 import { playSynthesizedSfx } from '../audio/sfx';
-import { createJeopardySession } from '../engine/jeopardy-engine';
+import {
+  createJeopardySession,
+  passJeopardyTurnTimeout
+} from '../engine/jeopardy-engine';
 import { toPublicGameState } from '../engine/public-projector';
 import { createScaleSession } from '../engine/scale-engine';
 import { createWeakestLinkSession } from '../engine/weakest-link-engine';
@@ -78,7 +81,8 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
         quiz.title,
         quiz.config,
         quiz.mediaMap,
-        roster
+        roster,
+        options?.startingLives
       );
     } else {
       initial = createWeakestLinkSession(
@@ -123,9 +127,8 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
   },
 
   adjustPlayerLives: (playerId, delta) => {
-    get().updateSession((prev) => ({
-      ...prev,
-      players: prev.players.map((p) => {
+    get().updateSession((prev) => {
+      const players = prev.players.map((p) => {
         if (p.id !== playerId) return p;
         const nextLives = Math.max(0, p.lives + delta);
         return {
@@ -134,8 +137,32 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
           maxLives: Math.max(p.maxLives, nextLives),
           eliminated: nextLives === 0
         };
-      })
-    }));
+      });
+
+      if (prev.mode === 'scale') {
+        const eliminationCycleByPlayerId = {
+          ...prev.eliminationCycleByPlayerId
+        };
+        const target = players.find((p) => p.id === playerId);
+        if (target) {
+          if (target.eliminated) {
+            eliminationCycleByPlayerId[playerId] = prev.turnCycle;
+          } else {
+            delete eliminationCycleByPlayerId[playerId];
+          }
+        }
+        return {
+          ...prev,
+          players,
+          eliminationCycleByPlayerId
+        };
+      }
+
+      return {
+        ...prev,
+        players
+      };
+    });
   },
 
   toggleTimerRunning: () => {
@@ -171,7 +198,7 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
 
     const nextRemaining = Math.max(0, prev.timer.remainingSeconds - 1);
     const stillRunning = nextRemaining > 0;
-    const next: FullGameSession = {
+    let next: FullGameSession = {
       ...prev,
       timer: {
         ...prev.timer,
@@ -179,6 +206,16 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
         running: stillRunning
       }
     };
+
+    if (
+      nextRemaining === 0 &&
+      next.mode === 'jeopardy' &&
+      next.activeClue &&
+      (next.activeClue.stage === 'TURN_ATTEMPT' ||
+        next.activeClue.stage === 'BUZZER_ATTEMPT')
+    ) {
+      next = passJeopardyTurnTimeout(next);
+    }
 
     set({ session: next });
     broadcastToCrowd(next);

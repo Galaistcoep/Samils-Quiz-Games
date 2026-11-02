@@ -1,7 +1,17 @@
 import React from 'react';
-import { ArrowRight, CheckCircle2, Eye, Sparkles, XCircle } from 'lucide-react';
+import {
+  ArrowRight,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  Heart,
+  Image as ImageIcon,
+  Sparkles,
+  Trophy,
+  XCircle
+} from 'lucide-react';
 import type { ScaleSessionState } from '@shared/game-state';
-import { formatScaleValue } from '@shared/schema';
+import { formatScaleValue, getMediaAssetUrl } from '@shared/schema';
 import { StageMediaView } from '../../components/media/StageMediaView';
 import {
   advanceScaleTurn,
@@ -9,7 +19,9 @@ import {
   isValidScaleSlot,
   revealScalePlacement,
   selectScaleCandidateSlot,
-  startNextScaleRound
+  selectScalePoolItem,
+  startNextScaleRound,
+  toggleScaleShowValues
 } from '../../engine/scale-engine';
 import { useSessionStore } from '../../store/use-session-store';
 
@@ -19,6 +31,7 @@ interface Props {
 
 export const ScaleModerator: React.FC<Props> = ({ session }) => {
   const updateSession = useSessionStore((s) => s.updateSession);
+  const adjustPlayerLives = useSessionStore((s) => s.adjustPlayerLives);
   const crowdOpen = useSessionStore((s) => s.crowdStatus.isOpen);
 
   const round = session.data.rounds[session.roundIndex];
@@ -27,15 +40,59 @@ export const ScaleModerator: React.FC<Props> = ({ session }) => {
   if (!round) return null;
 
   if (session.phase === 'ROUND_SUMMARY') {
+    const awards = session.lastRoundResults ?? [];
     return (
-      <div className="mx-auto mt-10 max-w-xl rounded-3xl border border-emerald-500/30 bg-slate-900 p-8 text-center">
+      <div className="mx-auto mt-6 max-w-2xl rounded-3xl border border-emerald-500/30 bg-slate-900 p-8 text-center shadow-2xl">
         <Sparkles className="mx-auto mb-3 h-12 w-12 text-emerald-400" />
-        <h2 className="text-xl font-extrabold text-white">
+        <h2 className="text-2xl font-extrabold text-white">
           Skala „{round.title}“ abgeschlossen!
         </h2>
-        <p className="mt-2 text-xs text-slate-400">
-          Alle Optionen dieser Runde liegen sortiert auf der Skala.
+        <p className="mt-1 text-xs text-slate-400">
+          Punktevergabe dieser Runde (Gewinner erhalten {session.players.length} Punkte):
         </p>
+
+        {awards.length > 0 && (
+          <div className="mt-5 space-y-2 text-left">
+            {[...awards]
+              .sort((a, b) => b.pointsAwarded - a.pointsAwarded)
+              .map((entry) => {
+                const currentTotal =
+                  session.players.find((p) => p.id === entry.playerId)?.score ??
+                  entry.pointsAwarded;
+                return (
+                  <div
+                    key={entry.playerId}
+                    className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/80 px-4 py-3"
+                  >
+                    <div className="flex items-center gap-3">
+                      <span className="text-xl">{entry.avatar}</span>
+                      <div>
+                        <p className="text-sm font-bold text-white">
+                          {entry.playerName}
+                        </p>
+                        <p className="text-[11px] text-slate-400">
+                          {entry.survived
+                            ? 'Überlebt (Noch Leben übrig)'
+                            : entry.eliminatedCycle
+                              ? `Ausgeschieden in Durchgang ${entry.eliminatedCycle}`
+                              : 'Letzte(r) im Spiel'}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="text-right">
+                      <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/20 px-2.5 py-1 text-xs font-black text-emerald-300">
+                        <Trophy className="h-3.5 w-3.5" />+{entry.pointsAwarded} Pkt.
+                      </span>
+                      <p className="mt-0.5 text-[11px] text-slate-400">
+                        Gesamt: {currentTotal} Pkt.
+                      </p>
+                    </div>
+                  </div>
+                );
+              })}
+          </div>
+        )}
+
         <button
           onClick={() =>
             updateSession(
@@ -45,7 +102,7 @@ export const ScaleModerator: React.FC<Props> = ({ session }) => {
           }
           className="mt-6 inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-6 py-3 text-sm font-bold text-white hover:bg-emerald-500"
         >
-          Nächste Skala starten
+          Nächste Skala starten (Leben zurücksetzen)
           <ArrowRight className="h-4 w-4" />
         </button>
       </div>
@@ -59,9 +116,6 @@ export const ScaleModerator: React.FC<Props> = ({ session }) => {
     ? getValidScaleSlotIndices(session.placedItems, currentItem)
     : [];
 
-  // Visual slots from TOP (index = placedItems.length) down to BOTTOM (index = 0)
-  const topSlotIdx = session.placedItems.length;
-
   const handleReveal = (): void => {
     if (!currentItem || session.candidateSlotIndex === null) return;
     const willBeCorrect = isValidScaleSlot(
@@ -71,71 +125,325 @@ export const ScaleModerator: React.FC<Props> = ({ session }) => {
     );
     updateSession(
       (prev) => (prev.mode === 'scale' ? revealScalePlacement(prev) : prev),
-      { sfx: willBeCorrect ? 'correct' : 'wrong' }
+      { sfx: willBeCorrect ? 'correct' : 'lifeLost' }
     );
   };
 
   return (
-    <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6 lg:grid-cols-12">
-      {/* Left: Current Option & Secret Value */}
-      <div className="space-y-4 lg:col-span-5">
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 space-y-4">
-          <div className="flex items-center justify-between">
+    <div className="mx-auto max-w-7xl space-y-5">
+      {/* Top Bar: Turn, Value Visibility Toggle & Player Lives Management */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/80 px-5 py-3.5">
+        <div className="flex flex-wrap items-center gap-4">
+          <div>
             <span className="text-xs font-bold uppercase tracking-wider text-emerald-400">
-              Skala {session.roundIndex + 1}/{session.data.rounds.length} • Noch{' '}
-              {session.remainingItems.length + (currentItem ? 1 : 0)} Optionen
+              Skala {session.roundIndex + 1}/{session.data.rounds.length} • Durchgang{' '}
+              {session.turnCycle} • Noch {session.remainingItems.length} Optionen im Pool
             </span>
+            <h2 className="text-lg font-extrabold text-white">{round.title}</h2>
           </div>
 
-          <h2 className="text-lg font-extrabold text-white">{round.title}</h2>
+          <button
+            type="button"
+            onClick={() =>
+              updateSession(
+                (prev) =>
+                  prev.mode === 'scale' ? toggleScaleShowValues(prev) : prev,
+                { recordUndo: false }
+              )
+            }
+            className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-extrabold transition ${
+              session.showPlacedValues
+                ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
+                : 'border-amber-500/50 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
+            }`}
+            title="Schaltet um, ob die Zahlenwerte im Publikums-Fenster angezeigt werden (Start-Anker bleibt immer sichtbar)"
+          >
+            {session.showPlacedValues ? (
+              <>
+                <Eye className="h-4 w-4 text-emerald-400" />
+                Werte im Publikum: SICHTBAR
+              </>
+            ) : (
+              <>
+                <EyeOff className="h-4 w-4 text-amber-400" />
+                Werte im Publikum: VERDECKT (nur Start-Anker)
+              </>
+            )}
+          </button>
+        </div>
 
+        {/* Players & Moderator Life Controls */}
+        <div className="flex flex-wrap items-center gap-2">
+          {session.players.map((p, idx) => {
+            const isTurn = idx === session.activePlayerIndex;
+            return (
+              <div
+                key={p.id}
+                onClick={() => {
+                  if (!p.eliminated && session.phase === 'PLACING') {
+                    updateSession(
+                      (prev) =>
+                        prev.mode === 'scale'
+                          ? { ...prev, activePlayerIndex: idx }
+                          : prev,
+                      { recordUndo: false }
+                    );
+                  }
+                }}
+                className={`flex cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-1.5 transition ${
+                  p.eliminated
+                    ? 'border-rose-900/40 bg-rose-950/20 opacity-55'
+                    : isTurn
+                      ? 'border-emerald-400 bg-emerald-950/40 ring-2 ring-emerald-400/30'
+                      : 'border-slate-700 bg-slate-950/80 hover:border-slate-500'
+                }`}
+              >
+                <span className="text-lg">{p.avatar}</span>
+                <div>
+                  <p className="text-xs font-bold text-white">
+                    {p.name}{' '}
+                    <span className="text-[10px] text-amber-300">
+                      ({p.score} Pkt.)
+                    </span>
+                  </p>
+                  <div className="flex items-center gap-1">
+                    <span className="text-[11px] font-bold text-rose-400">
+                      {p.lives} ❤️
+                    </span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        adjustPlayerLives(p.id, -1);
+                      }}
+                      title="1 Leben abziehen"
+                      className="rounded bg-slate-800 px-1.5 text-[10px] font-bold text-rose-300 hover:bg-slate-700"
+                    >
+                      -1
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        adjustPlayerLives(p.id, 1);
+                      }}
+                      title="1 Leben zurückgeben"
+                      className="rounded bg-slate-800 px-1.5 text-[10px] font-bold text-emerald-300 hover:bg-slate-700"
+                    >
+                      +1 ❤️
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Horizontal Scale Preview & Slot Selector (Left = Low -> Right = High) */}
+      <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 space-y-3">
+        <div className="flex items-center justify-between">
+          <span className="rounded-lg bg-sky-500/15 px-3 py-1 text-xs font-extrabold uppercase tracking-wider text-sky-300">
+            ◀ LOW: {round.bottomLabel}
+          </span>
+          <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
+            2. Horizontale Skala — Position für „{currentItem?.label ?? '—'}“ wählen
+          </span>
+          <span className="rounded-lg bg-emerald-500/15 px-3 py-1 text-xs font-extrabold uppercase tracking-wider text-emerald-300">
+            HIGH: {round.topLabel} ▶
+          </span>
+        </div>
+
+        <div className="flex items-stretch gap-2 overflow-x-auto py-3">
+          {Array.from({ length: session.placedItems.length + 1 }).map(
+            (_, slotIndex) => {
+              const itemAfterSlot =
+                slotIndex < session.placedItems.length
+                  ? session.placedItems[slotIndex]
+                  : null;
+              const itemAfterMedia = itemAfterSlot?.mediaId
+                ? (session.mediaMap[itemAfterSlot.mediaId] ?? null)
+                : null;
+              const isSelected = session.candidateSlotIndex === slotIndex;
+              const isSecretlyValid = validSlots.includes(slotIndex);
+
+              return (
+                <React.Fragment key={`h-slot-${slotIndex}`}>
+                  {/* Slot Button between placed items */}
+                  <button
+                    type="button"
+                    disabled={session.phase !== 'PLACING' || !currentItem}
+                    onClick={() =>
+                      updateSession(
+                        (prev) =>
+                          prev.mode === 'scale'
+                            ? selectScaleCandidateSlot(prev, slotIndex)
+                            : prev,
+                        { recordUndo: false }
+                      )
+                    }
+                    className={`flex min-w-[92px] shrink-0 flex-col items-center justify-center rounded-2xl border-2 border-dashed px-3 py-3 text-center transition ${
+                      isSelected
+                        ? 'border-amber-400 bg-amber-500/25 text-amber-100 shadow-lg shadow-amber-500/20'
+                        : isSecretlyValid
+                          ? 'border-emerald-500/50 bg-emerald-950/25 text-emerald-300 hover:border-emerald-400'
+                          : 'border-slate-700 bg-slate-950/50 text-slate-400 hover:border-slate-500 hover:text-white'
+                    }`}
+                  >
+                    <span className="text-[11px] font-black uppercase">
+                      Slot #{slotIndex + 1}
+                    </span>
+                    {isSelected && currentItem && (
+                      <span className="mt-1 line-clamp-2 text-[11px] font-bold text-amber-200">
+                        👉 {currentItem.label}
+                      </span>
+                    )}
+                    {isSecretlyValid && (
+                      <span className="mt-1 rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-emerald-300">
+                        ✓ Korrekt
+                      </span>
+                    )}
+                  </button>
+
+                  {/* Placed Item Card */}
+                  {itemAfterSlot && (
+                    <div className="flex w-36 shrink-0 flex-col items-center justify-between rounded-2xl border-2 border-rose-500/40 bg-slate-950 p-3 text-center shadow-md">
+                      <span className="text-[10px] font-bold uppercase text-slate-500">
+                        Pos. {slotIndex + 1}
+                      </span>
+                      {itemAfterMedia && itemAfterMedia.mediaType === 'image' ? (
+                        <img
+                          src={getMediaAssetUrl(itemAfterMedia.fileName)}
+                          alt={itemAfterSlot.label}
+                          className="my-1.5 h-16 w-16 rounded-xl object-contain"
+                        />
+                      ) : (
+                        <div className="my-1.5 flex h-12 w-12 items-center justify-center rounded-xl bg-slate-900 text-slate-600">
+                          <ImageIcon className="h-5 w-5" />
+                        </div>
+                      )}
+                      <p className="line-clamp-2 text-xs font-extrabold uppercase text-white">
+                        {itemAfterSlot.label}
+                      </p>
+                      <span className="mt-1 rounded-lg bg-rose-500/20 px-2 py-0.5 text-xs font-black text-rose-300">
+                        {formatScaleValue(itemAfterSlot, round.unit)}
+                      </span>
+                    </div>
+                  )}
+                </React.Fragment>
+              );
+            }
+          )}
+        </div>
+      </div>
+
+      {/* Bottom Split: Left = Option Pool to choose from, Right = Selected Option & Secret Value */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        {/* Option Pool */}
+        <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 lg:col-span-7">
+          <div className="mb-3 flex items-center justify-between">
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-300">
+              1. Freistehende Optionen ({session.remainingItems.length}) — Spieler wählt eine Option:
+            </h3>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4">
+            {session.remainingItems.map((it) => {
+              const isCurrent = currentItem?.id === it.id;
+              const media = it.mediaId ? (session.mediaMap[it.mediaId] ?? null) : null;
+              return (
+                <button
+                  key={it.id}
+                  type="button"
+                  disabled={session.phase !== 'PLACING'}
+                  onClick={() =>
+                    updateSession(
+                      (prev) =>
+                        prev.mode === 'scale'
+                          ? selectScalePoolItem(prev, it.id)
+                          : prev,
+                      { recordUndo: false }
+                    )
+                  }
+                  className={`flex flex-col items-center rounded-2xl border-2 p-2.5 text-center transition ${
+                    isCurrent
+                      ? 'border-amber-400 bg-amber-500/15 ring-2 ring-amber-400/30'
+                      : 'border-slate-800 bg-slate-950/80 hover:border-rose-500/50 hover:bg-slate-900'
+                  }`}
+                >
+                  {media && media.mediaType === 'image' ? (
+                    <img
+                      src={getMediaAssetUrl(media.fileName)}
+                      alt={it.label}
+                      className="h-14 w-14 rounded-xl object-contain"
+                    />
+                  ) : (
+                    <div className="flex h-14 w-14 items-center justify-center rounded-xl bg-slate-900 text-slate-600">
+                      <ImageIcon className="h-6 w-6" />
+                    </div>
+                  )}
+                  <span className="mt-1.5 line-clamp-2 text-xs font-extrabold uppercase text-white">
+                    {it.label}
+                  </span>
+                  <span className="mt-0.5 text-[10px] font-semibold text-emerald-400/80">
+                    🔒 {formatScaleValue(it, round.unit)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Active Option Control & Reveal */}
+        <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 space-y-4 lg:col-span-5">
           {activePlayer && (
-            <div className="flex items-center gap-3 rounded-xl border border-indigo-500/30 bg-indigo-950/30 px-4 py-2.5">
-              <span className="text-2xl">{activePlayer.avatar}</span>
-              <div>
-                <p className="text-[11px] uppercase tracking-wider text-indigo-300">
-                  Aktuell am Zug
-                </p>
-                <p className="text-sm font-bold text-white">
-                  {activePlayer.name} ({activePlayer.score} Pkt.)
-                </p>
+            <div className="flex items-center justify-between rounded-xl border border-indigo-500/30 bg-indigo-950/30 px-4 py-2.5">
+              <div className="flex items-center gap-2.5">
+                <span className="text-2xl">{activePlayer.avatar}</span>
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-300">
+                    Aktuell am Zug
+                  </p>
+                  <p className="text-sm font-extrabold text-white">
+                    {activePlayer.name}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 text-xs font-bold text-rose-400">
+                <Heart className="h-4 w-4 fill-rose-500 text-rose-500" />
+                {activePlayer.lives} Leben
               </div>
             </div>
           )}
 
           {currentItem && (
             <>
-              <div className="rounded-2xl border border-slate-700 bg-slate-950 p-4">
-                <p className="text-xs uppercase text-slate-500">
-                  Einzuordnende Option:
-                </p>
-                <p className="mt-1 text-xl font-black text-white">
-                  {currentItem.label}
-                </p>
+              <div className="flex items-center justify-between rounded-2xl border border-slate-700 bg-slate-950 p-4">
+                <div>
+                  <p className="text-[11px] font-bold uppercase text-slate-400">
+                    Gewählte Option:
+                  </p>
+                  <p className="mt-0.5 text-lg font-black uppercase text-white">
+                    {currentItem.label}
+                  </p>
+                  <p className="mt-1 text-xs font-bold text-emerald-400">
+                    🔒 Wahrer Wert: {formatScaleValue(currentItem, round.unit)}
+                  </p>
+                  <p className="text-[11px] text-slate-400">
+                    Korrekter Slot:{' '}
+                    {validSlots.map((idx) => `Slot #${idx + 1}`).join(', ')}
+                  </p>
+                </div>
                 {itemMedia && (
-                  <div className="mt-3">
+                  <div className="w-20 shrink-0">
                     <StageMediaView
                       asset={itemMedia}
                       mutedByDefault={crowdOpen}
                       autoPlay={false}
-                      maxHeightClass="max-h-40"
+                      maxHeightClass="max-h-20"
                     />
                   </div>
                 )}
-              </div>
-
-              {/* Secret Moderator Value */}
-              <div className="rounded-2xl border-2 border-emerald-500/40 bg-emerald-950/25 p-4">
-                <p className="text-xs font-bold uppercase tracking-wider text-emerald-400">
-                  🔒 Geheimer Wahrer Wert (nur Moderator)
-                </p>
-                <p className="mt-1 text-2xl font-black text-emerald-200">
-                  {formatScaleValue(currentItem, round.unit)}
-                </p>
-                <p className="mt-1 text-xs text-emerald-300/80">
-                  Gültige Position(en):{' '}
-                  {validSlots.map((idx) => `Position #${topSlotIdx - idx + 1}`).join(', ')}
-                </p>
               </div>
 
               {session.phase === 'PLACING' ? (
@@ -146,8 +454,8 @@ export const ScaleModerator: React.FC<Props> = ({ session }) => {
                 >
                   <Eye className="h-4 w-4" />
                   {session.candidateSlotIndex === null
-                    ? 'Rechts erst eine Position auf der Skala wählen…'
-                    : 'Einordnung jetzt auflösen!'}
+                    ? 'Oben auf der Skala erst einen Slot wählen…'
+                    : `Slot #${session.candidateSlotIndex + 1} jetzt einloggen & auflösen!`}
                 </button>
               ) : (
                 <div className="space-y-3">
@@ -160,13 +468,18 @@ export const ScaleModerator: React.FC<Props> = ({ session }) => {
                   >
                     {session.lastPlacementCorrect ? (
                       <>
-                        <CheckCircle2 className="h-5 w-5 text-emerald-400" />
-                        Richtig eingeordnet! (+1 Punkt für {activePlayer?.name})
+                        <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-400" />
+                        <span>
+                          Richtig eingeordnet! {activePlayer?.name} behält alle Leben.
+                        </span>
                       </>
                     ) : (
                       <>
-                        <XCircle className="h-5 w-5 text-rose-400" />
-                        Leider falsch! Option wird automatisch richtig einsortiert.
+                        <XCircle className="h-5 w-5 shrink-0 text-rose-400" />
+                        <span>
+                          Falsch! {activePlayer?.name} verliert 1 Leben ❤️ (Option geht
+                          zurück in den Pool).
+                        </span>
                       </>
                     )}
                   </div>
@@ -180,81 +493,13 @@ export const ScaleModerator: React.FC<Props> = ({ session }) => {
                     }
                     className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 py-3.5 text-sm font-extrabold text-white hover:bg-indigo-500"
                   >
-                    Nächste Option / Weiter
+                    Nächster Zug / Weiter
                     <ArrowRight className="h-4 w-4" />
                   </button>
                 </div>
               )}
             </>
           )}
-        </div>
-      </div>
-
-      {/* Right: Interactive Scale with Clickable Slots */}
-      <div className="lg:col-span-7">
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 space-y-2.5">
-          <div className="rounded-xl bg-emerald-500/15 px-4 py-2 text-center text-xs font-extrabold uppercase tracking-wider text-emerald-300">
-            ▲ {round.topLabel}
-          </div>
-
-          {/* Render from Top (highest index) down to Bottom (0) */}
-          {Array.from({ length: session.placedItems.length + 1 }).map((_, visualIdx) => {
-            const slotIndex = topSlotIdx - visualIdx;
-            const itemBelowSlot =
-              slotIndex > 0 ? session.placedItems[slotIndex - 1] : null;
-            const isSelected = session.candidateSlotIndex === slotIndex;
-            const isSecretlyValid = validSlots.includes(slotIndex);
-
-            return (
-              <React.Fragment key={`slot-${slotIndex}`}>
-                <button
-                  type="button"
-                  disabled={session.phase !== 'PLACING'}
-                  onClick={() =>
-                    updateSession(
-                      (prev) =>
-                        prev.mode === 'scale'
-                          ? selectScaleCandidateSlot(prev, slotIndex)
-                          : prev,
-                      { recordUndo: false }
-                    )
-                  }
-                  className={`flex w-full items-center justify-between rounded-xl border-2 border-dashed px-4 py-2 text-xs font-bold transition ${
-                    isSelected
-                      ? 'border-amber-400 bg-amber-500/20 text-amber-200'
-                      : isSecretlyValid
-                        ? 'border-emerald-500/40 bg-emerald-950/20 text-emerald-300/80 hover:border-emerald-400'
-                        : 'border-slate-700/80 bg-slate-950/40 text-slate-400 hover:border-slate-500 hover:text-slate-200'
-                  }`}
-                >
-                  <span>
-                    Position #{visualIdx + 1}{' '}
-                    {isSelected && `← Auswahl: „${currentItem?.label}“`}
-                  </span>
-                  {isSecretlyValid && (
-                    <span className="text-[10px] uppercase text-emerald-400">
-                      ✓ Korrekter Slot
-                    </span>
-                  )}
-                </button>
-
-                {itemBelowSlot && (
-                  <div className="flex items-center justify-between rounded-xl border border-slate-700 bg-slate-950 px-4 py-2.5">
-                    <span className="text-sm font-bold text-white">
-                      {itemBelowSlot.label}
-                    </span>
-                    <span className="rounded-lg bg-slate-800 px-2.5 py-1 text-xs font-extrabold text-emerald-300">
-                      {formatScaleValue(itemBelowSlot, round.unit)}
-                    </span>
-                  </div>
-                )}
-              </React.Fragment>
-            );
-          })}
-
-          <div className="rounded-xl bg-sky-500/15 px-4 py-2 text-center text-xs font-extrabold uppercase tracking-wider text-sky-300">
-            ▼ {round.bottomLabel}
-          </div>
         </div>
       </div>
     </div>

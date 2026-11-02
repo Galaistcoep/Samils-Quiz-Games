@@ -1,4 +1,8 @@
-import type { ScaleSessionState, SessionPlayer } from '@shared/game-state';
+import type {
+  ScaleRoundResultEntry,
+  ScaleSessionState,
+  SessionPlayer
+} from '@shared/game-state';
 import type { MediaAssetRef, ScaleItem, ScaleQuizData } from '@shared/schema';
 
 function setupRoundItems(items: ScaleItem[]): {
@@ -6,7 +10,8 @@ function setupRoundItems(items: ScaleItem[]): {
   remaining: ScaleItem[];
 } {
   if (items.length === 0) return { anchor: null, remaining: [] };
-  const anchor = items.find((i) => i.isStartingAnchor) ?? items[0];
+  const rawAnchor = items.find((i) => i.isStartingAnchor) ?? items[0];
+  const anchor: ScaleItem = { ...rawAnchor, isStartingAnchor: true };
   const remaining = items.filter((i) => i.id !== anchor.id);
   return { anchor, remaining };
 }
@@ -16,20 +21,24 @@ export function createScaleSession(
   quizTitle: string,
   data: ScaleQuizData,
   mediaMap: Record<string, MediaAssetRef>,
-  roster: Array<{ id: string; name: string; color: string; avatar: string }>
+  roster: Array<{ id: string; name: string; color: string; avatar: string }>,
+  startingLivesOverride?: number
 ): ScaleSessionState {
+  const livesPerRound =
+    startingLivesOverride ?? data.settings?.defaultLives ?? 3;
+  const showPlacedValues = data.settings?.showPlacedValues ?? true;
+
   const players: SessionPlayer[] = roster.map((p) => ({
     ...p,
     score: 0,
-    lives: 1,
-    maxLives: 1,
+    lives: livesPerRound,
+    maxLives: livesPerRound,
     eliminated: false
   }));
 
   const firstRound = data.rounds[0];
   const { anchor, remaining } = setupRoundItems(firstRound?.items ?? []);
   const currentItem = remaining[0] ?? null;
-  const rest = remaining.slice(1);
 
   return {
     mode: 'scale',
@@ -38,14 +47,29 @@ export function createScaleSession(
     data,
     mediaMap,
     players,
+    startingLivesPerRound: livesPerRound,
+    showPlacedValues,
     activePlayerIndex: 0,
     roundIndex: 0,
+    turnCycle: 1,
+    turnsTakenInCycle: 0,
+    eliminationCycleByPlayerId: {},
+    lastRoundResults: null,
     placedItems: anchor ? [anchor] : [],
-    remainingItems: rest,
+    remainingItems: remaining,
     currentItem,
     candidateSlotIndex: null,
     lastPlacementCorrect: null,
     phase: currentItem ? 'PLACING' : anchor ? 'ROUND_SUMMARY' : 'FINISHED'
+  };
+}
+
+export function toggleScaleShowValues(
+  state: ScaleSessionState
+): ScaleSessionState {
+  return {
+    ...state,
+    showPlacedValues: !state.showPlacedValues
   };
 }
 
@@ -106,6 +130,21 @@ export function insertItemSorted(
   return copy;
 }
 
+export function selectScalePoolItem(
+  state: ScaleSessionState,
+  itemId: string
+): ScaleSessionState {
+  if (state.phase !== 'PLACING') return state;
+  const chosen = state.remainingItems.find((it) => it.id === itemId);
+  if (!chosen) return state;
+
+  return {
+    ...state,
+    currentItem: chosen,
+    candidateSlotIndex: null
+  };
+}
+
 export function selectScaleCandidateSlot(
   state: ScaleSessionState,
   slotIndex: number
@@ -135,39 +174,143 @@ export function revealScalePlacement(state: ScaleSessionState): ScaleSessionStat
   );
 
   const activePlayer = state.players[state.activePlayerIndex];
-  const players =
-    isCorrect && activePlayer
-      ? state.players.map((p, idx) =>
-          idx === state.activePlayerIndex ? { ...p, score: p.score + 1 } : p
-        )
-      : state.players;
+  const eliminationCycleByPlayerId = { ...state.eliminationCycleByPlayerId };
+
+  const players = state.players.map((p, idx) => {
+    if (idx !== state.activePlayerIndex || !activePlayer) return p;
+    if (isCorrect) return p;
+
+    const nextLives = Math.max(0, p.lives - 1);
+    const eliminated = nextLives === 0;
+    if (eliminated && !p.eliminated) {
+      eliminationCycleByPlayerId[p.id] = state.turnCycle;
+    }
+    return {
+      ...p,
+      lives: nextLives,
+      eliminated
+    };
+  });
 
   return {
     ...state,
     players,
+    eliminationCycleByPlayerId,
     lastPlacementCorrect: isCorrect,
     phase: 'REVEALED'
   };
 }
 
+/**
+ * Computes end-of-scale-round points:
+ * - Winners (anyone with lives > 0 when scale completes, OR the last player(s) to lose their last life)
+ *   receive N points (where N = total players playing).
+ * - Losers are grouped by the turn cycle in which they lost all their lives:
+ *   first loser tier gets 1 point, second loser tier gets 2 points, etc.
+ *   Players who lost all their lives in the same turn cycle get the exact same points.
+ */
+export function computeScaleRoundAwards(
+  players: SessionPlayer[],
+  eliminationCycleByPlayerId: Record<string, number>
+): ScaleRoundResultEntry[] {
+  const N = players.length;
+  if (N === 0) return [];
+
+  const anyAlive = players.some((p) => !p.eliminated && p.lives > 0);
+  const allCycles = Object.values(eliminationCycleByPlayerId);
+  const maxElimCycle = allCycles.length > 0 ? Math.max(...allCycles) : null;
+
+  const isWinner = (p: SessionPlayer): boolean => {
+    if (anyAlive) {
+      return !p.eliminated && p.lives > 0;
+    }
+    if (maxElimCycle !== null) {
+      return eliminationCycleByPlayerId[p.id] === maxElimCycle;
+    }
+    return true;
+  };
+
+  // Distinct elimination cycles among non-winners, sorted earliest -> latest
+  const loserCycles = Array.from(
+    new Set(
+      players
+        .filter((p) => !isWinner(p))
+        .map((p) => eliminationCycleByPlayerId[p.id] ?? 1)
+    )
+  ).sort((a, b) => a - b);
+
+  return players.map((p) => {
+    const survived = isWinner(p);
+    let pointsAwarded = N;
+    if (!survived) {
+      const cycle = eliminationCycleByPlayerId[p.id] ?? 1;
+      const tierIdx = loserCycles.indexOf(cycle);
+      pointsAwarded = Math.min(N, Math.max(1, tierIdx + 1));
+    }
+    return {
+      playerId: p.id,
+      playerName: p.name,
+      avatar: p.avatar,
+      color: p.color,
+      pointsAwarded,
+      survived: !p.eliminated && p.lives > 0,
+      eliminatedCycle: eliminationCycleByPlayerId[p.id] ?? null
+    };
+  });
+}
+
+function findNextAlivePlayerIndex(
+  players: SessionPlayer[],
+  currentIndex: number
+): { nextIndex: number; wrappedCycle: boolean } {
+  const n = players.length;
+  if (n === 0) return { nextIndex: 0, wrappedCycle: false };
+
+  for (let offset = 1; offset <= n; offset++) {
+    const candidate = (currentIndex + offset) % n;
+    const wrapped = currentIndex + offset >= n;
+    if (!players[candidate].eliminated && players[candidate].lives > 0) {
+      return { nextIndex: candidate, wrappedCycle: wrapped };
+    }
+  }
+
+  return { nextIndex: currentIndex, wrappedCycle: false };
+}
+
 export function advanceScaleTurn(state: ScaleSessionState): ScaleSessionState {
   if (state.phase !== 'REVEALED' || !state.currentItem) return state;
 
-  const updatedPlaced = insertItemSorted(
-    state.placedItems,
-    state.currentItem,
-    state.lastPlacementCorrect ? state.candidateSlotIndex : null
-  );
+  const wasCorrect = Boolean(state.lastPlacementCorrect);
 
-  const nextPlayerIndex =
-    state.players.length > 0
-      ? (state.activePlayerIndex + 1) % state.players.length
-      : 0;
+  // Only place the item on the scale if the guess was CORRECT;
+  // if guessed WRONG, it goes back into the option pool for future turns!
+  const updatedPlaced = wasCorrect
+    ? insertItemSorted(
+        state.placedItems,
+        state.currentItem,
+        state.candidateSlotIndex
+      )
+    : state.placedItems;
 
-  const nextItem = state.remainingItems[0] ?? null;
-  const rest = state.remainingItems.slice(1);
+  const rest = wasCorrect
+    ? state.remainingItems.filter((it) => it.id !== state.currentItem?.id)
+    : state.remainingItems;
 
-  if (nextItem) {
+  const nextItem = rest[0] ?? null;
+
+  const aliveCount = state.players.filter(
+    (p) => !p.eliminated && p.lives > 0
+  ).length;
+
+  const scaleCompleted = nextItem === null;
+  const noOneHasLifeLeft = aliveCount === 0;
+
+  if (!scaleCompleted && !noOneHasLifeLeft) {
+    const { nextIndex, wrappedCycle } = findNextAlivePlayerIndex(
+      state.players,
+      state.activePlayerIndex
+    );
+
     return {
       ...state,
       placedItems: updatedPlaced,
@@ -175,20 +318,41 @@ export function advanceScaleTurn(state: ScaleSessionState): ScaleSessionState {
       currentItem: nextItem,
       candidateSlotIndex: null,
       lastPlacementCorrect: null,
-      activePlayerIndex: nextPlayerIndex,
+      activePlayerIndex: nextIndex,
+      turnCycle: wrappedCycle ? state.turnCycle + 1 : state.turnCycle,
+      turnsTakenInCycle: wrappedCycle ? 0 : state.turnsTakenInCycle + 1,
       phase: 'PLACING'
     };
   }
 
+  // Round is over (either scale is completed or no one has a life left):
+  // Place any remaining unplaced items sorted on the scale for the final summary view
+  let finalPlaced = updatedPlaced;
+  for (const unplaced of rest) {
+    finalPlaced = insertItemSorted(finalPlaced, unplaced, null);
+  }
+
+  const awards = computeScaleRoundAwards(
+    state.players,
+    state.eliminationCycleByPlayerId
+  );
+  const awardMap = new Map(awards.map((a) => [a.playerId, a.pointsAwarded]));
+
+  const updatedPlayers = state.players.map((p) => ({
+    ...p,
+    score: p.score + (awardMap.get(p.id) ?? 0)
+  }));
+
   const hasMoreRounds = state.roundIndex + 1 < state.data.rounds.length;
   return {
     ...state,
-    placedItems: updatedPlaced,
+    players: updatedPlayers,
+    placedItems: finalPlaced,
     remainingItems: [],
     currentItem: null,
     candidateSlotIndex: null,
     lastPlacementCorrect: null,
-    activePlayerIndex: nextPlayerIndex,
+    lastRoundResults: awards,
     phase: hasMoreRounds ? 'ROUND_SUMMARY' : 'FINISHED'
   };
 }
@@ -202,13 +366,26 @@ export function startNextScaleRound(state: ScaleSessionState): ScaleSessionState
 
   const { anchor, remaining } = setupRoundItems(nextRound.items);
   const currentItem = remaining[0] ?? null;
-  const rest = remaining.slice(1);
+  const livesPerRound = state.startingLivesPerRound;
+
+  const resetPlayers = state.players.map((p) => ({
+    ...p,
+    lives: livesPerRound,
+    maxLives: livesPerRound,
+    eliminated: false
+  }));
 
   return {
     ...state,
+    players: resetPlayers,
     roundIndex: nextRoundIndex,
+    activePlayerIndex: 0,
+    turnCycle: 1,
+    turnsTakenInCycle: 0,
+    eliminationCycleByPlayerId: {},
+    lastRoundResults: null,
     placedItems: anchor ? [anchor] : [],
-    remainingItems: rest,
+    remainingItems: remaining,
     currentItem,
     candidateSlotIndex: null,
     lastPlacementCorrect: null,
