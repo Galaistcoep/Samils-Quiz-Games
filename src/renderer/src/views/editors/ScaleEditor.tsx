@@ -24,7 +24,7 @@ function uid(): string {
 function createDefaultScaleData(): ScaleQuizData {
   return {
     mode: 'scale',
-    settings: { defaultLives: 3, showPlacedValues: true },
+    settings: { defaultLives: 3, showPlacedValues: true, turnTimerSeconds: 30 },
     rounds: [
       {
         id: uid(),
@@ -340,13 +340,38 @@ export const ScaleEditor: React.FC<ScaleEditorProps> = ({
                       ...prev,
                       settings: {
                         defaultLives: prev.settings?.defaultLives ?? 3,
-                        showPlacedValues: e.target.checked
+                        showPlacedValues: e.target.checked,
+                        turnTimerSeconds: prev.settings?.turnTimerSeconds ?? 30
                       }
                     }))
                   }
                   className="h-4 w-4 accent-emerald-500"
                 />
               </label>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-amber-400">
+                Zug-Timer (Sekunden)
+              </label>
+              <input
+                type="number"
+                min={5}
+                max={300}
+                placeholder="z. B. 30"
+                value={data.settings?.turnTimerSeconds ?? ''}
+                onChange={(e) => {
+                  const val = e.target.value === '' ? null : Number(e.target.value);
+                  setData((prev) => ({
+                    ...prev,
+                    settings: {
+                      defaultLives: prev.settings?.defaultLives ?? 3,
+                      showPlacedValues: prev.settings?.showPlacedValues ?? true,
+                      turnTimerSeconds: val && val > 0 ? val : null
+                    }
+                  }));
+                }}
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm font-bold text-amber-300"
+              />
             </div>
             <div>
               <MediaPicker

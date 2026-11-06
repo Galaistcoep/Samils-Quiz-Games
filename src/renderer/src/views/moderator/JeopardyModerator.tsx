@@ -264,25 +264,37 @@ export const JeopardyModerator: React.FC<Props> = ({ session }) => {
             </div>
 
             {session.timer && (
-              <div className="flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5">
+              <div
+                className={`flex items-center gap-2 rounded-xl border px-3 py-1.5 transition-all ${
+                  session.timer.remainingSeconds === 0
+                    ? 'border-rose-500 bg-rose-950/70 ring-2 ring-rose-500/40 shadow-lg shadow-rose-950/50'
+                    : 'border-slate-700 bg-slate-950'
+                }`}
+              >
                 <span
                   className={`font-mono text-lg font-black ${
-                    session.timer.remainingSeconds <= 5
-                      ? 'text-rose-400'
-                      : 'text-sky-300'
+                    session.timer.remainingSeconds === 0
+                      ? 'text-rose-400 animate-pulse'
+                      : session.timer.remainingSeconds <= 5
+                        ? 'text-rose-400'
+                        : 'text-sky-300'
                   }`}
                 >
-                  {session.timer.remainingSeconds}s
+                  {session.timer.remainingSeconds === 0
+                    ? '0s (Zeit um!)'
+                    : `${session.timer.remainingSeconds}s`}
                 </span>
                 <button
                   onClick={toggleTimerRunning}
                   className="rounded-lg bg-slate-800 p-1.5 text-slate-200 hover:bg-slate-700"
+                  title={session.timer.running ? 'Timer pausieren' : 'Timer starten'}
                 >
                   <Play className="h-3.5 w-3.5" />
                 </button>
                 <button
                   onClick={() => resetTimer()}
                   className="rounded-lg bg-slate-800 p-1.5 text-slate-200 hover:bg-slate-700"
+                  title="Timer zurücksetzen"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
                 </button>
@@ -356,6 +368,9 @@ export const JeopardyModerator: React.FC<Props> = ({ session }) => {
             const activeClue = session.activeClue;
             const fullPoints = activeClue.effectivePoints;
             const buzzerPoints = getJeopardyBuzzerPoints(fullPoints);
+            const isTimerExpired = Boolean(
+              session.timer && session.timer.remainingSeconds === 0
+            );
             const turnPlayer =
               session.players.find((p) => p.id === activeClue.turnPlayerId) ??
               session.players[0];
@@ -373,7 +388,13 @@ export const JeopardyModerator: React.FC<Props> = ({ session }) => {
               <>
                 {/* Stage 1: Turn Player Exclusive Attempt */}
                 {activeClue.stage === 'TURN_ATTEMPT' && turnPlayer && (
-                  <div className="space-y-3 rounded-2xl border-2 border-indigo-500/60 bg-indigo-950/30 p-4">
+                  <div
+                    className={`space-y-3 rounded-2xl border-2 p-4 transition-all ${
+                      isTimerExpired
+                        ? 'border-rose-500/80 bg-rose-950/25 ring-1 ring-rose-500/40'
+                        : 'border-indigo-500/60 bg-indigo-950/30'
+                    }`}
+                  >
                     <div className="flex items-center justify-between">
                       <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-indigo-300">
                         <UserCheck className="h-4 w-4" />
@@ -383,6 +404,15 @@ export const JeopardyModerator: React.FC<Props> = ({ session }) => {
                         ±{fullPoints} Pkt.
                       </span>
                     </div>
+
+                    {isTimerExpired && (
+                      <div className="flex items-center gap-2 rounded-xl border border-rose-500/60 bg-rose-950/70 px-3.5 py-2.5 text-xs font-bold text-rose-200 shadow-md">
+                        <Clock className="h-4 w-4 shrink-0 text-rose-400 animate-pulse" />
+                        <span>
+                          ⏱ Zeit abgelaufen! Letzte-Sekunde-Antwort kann noch gewertet werden, oder starte jetzt die Buzzer-Phase:
+                        </span>
+                      </div>
+                    )}
 
                     <div className="flex items-center justify-between rounded-xl border border-indigo-400/30 bg-slate-950/80 px-3.5 py-3">
                       <div className="flex items-center gap-2.5">
@@ -409,7 +439,7 @@ export const JeopardyModerator: React.FC<Props> = ({ session }) => {
                             { sfx: 'correct' }
                           )
                         }
-                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2.5 text-xs font-extrabold text-white hover:bg-emerald-500"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2.5 text-xs font-extrabold text-white hover:bg-emerald-500 shadow-md"
                       >
                         <Check className="h-4 w-4" />
                         Richtig (+{fullPoints})
@@ -425,7 +455,7 @@ export const JeopardyModerator: React.FC<Props> = ({ session }) => {
                             { sfx: 'wrong' }
                           )
                         }
-                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-rose-600 px-3 py-2.5 text-xs font-extrabold text-white hover:bg-rose-500"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-rose-600 px-3 py-2.5 text-xs font-extrabold text-white hover:bg-rose-500 shadow-md"
                       >
                         <X className="h-4 w-4" />
                         Falsch ({session.data.settings.deductOnWrong ? `-${fullPoints}` : '0'})
@@ -442,10 +472,16 @@ export const JeopardyModerator: React.FC<Props> = ({ session }) => {
                           { sfx: 'buzzer' }
                         )
                       }
-                      className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 py-2 text-xs font-bold text-amber-300 hover:bg-amber-500/25"
+                      className={`flex w-full items-center justify-center gap-2 rounded-xl py-3 text-xs font-black uppercase tracking-wider transition-all shadow-lg ${
+                        isTimerExpired
+                          ? 'border-2 border-amber-300 bg-amber-500 text-slate-950 shadow-amber-500/30 ring-2 ring-amber-400/50 hover:bg-amber-400'
+                          : 'border border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
+                      }`}
                     >
-                      <Clock className="h-3.5 w-3.5" />
-                      Zeit abgelaufen / Keine Antwort → Buzzer freigeben ({buzzerPoints} Pkt.)
+                      <Bell className="h-4 w-4 shrink-0" />
+                      {isTimerExpired
+                        ? `Buzzer-Phase jetzt starten (${buzzerPoints} Pkt.)`
+                        : `Keine Antwort / Passt → Buzzer freigeben (${buzzerPoints} Pkt.)`}
                     </button>
                   </div>
                 )}
@@ -527,7 +563,13 @@ export const JeopardyModerator: React.FC<Props> = ({ session }) => {
 
                 {/* Stage 3: Selected Buzzer Player Answering (Half Points) */}
                 {activeClue.stage === 'BUZZER_ATTEMPT' && activeBuzzerPlayer && (
-                  <div className="space-y-3 rounded-2xl border-2 border-amber-400 bg-amber-950/30 p-4">
+                  <div
+                    className={`space-y-3 rounded-2xl border-2 p-4 transition-all ${
+                      isTimerExpired
+                        ? 'border-rose-500/80 bg-rose-950/25 ring-1 ring-rose-500/40'
+                        : 'border-amber-400 bg-amber-950/30'
+                    }`}
+                  >
                     <div className="flex items-center justify-between">
                       <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-amber-300">
                         <Bell className="h-4 w-4" />
@@ -537,6 +579,15 @@ export const JeopardyModerator: React.FC<Props> = ({ session }) => {
                         ±{buzzerPoints} Pkt.
                       </span>
                     </div>
+
+                    {isTimerExpired && (
+                      <div className="flex items-center gap-2 rounded-xl border border-rose-500/60 bg-rose-950/70 px-3.5 py-2.5 text-xs font-bold text-rose-200 shadow-md">
+                        <Clock className="h-4 w-4 shrink-0 text-rose-400 animate-pulse" />
+                        <span>
+                          ⏱ Buzzer-Zeit abgelaufen! Letzte-Sekunde-Antwort kann noch gewertet werden:
+                        </span>
+                      </div>
+                    )}
 
                     <div className="flex items-center justify-between rounded-xl border border-amber-400/40 bg-slate-950/85 px-3.5 py-3">
                       <div className="flex items-center gap-2.5">
@@ -579,7 +630,7 @@ export const JeopardyModerator: React.FC<Props> = ({ session }) => {
                             { sfx: 'correct' }
                           )
                         }
-                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2.5 text-xs font-extrabold text-white hover:bg-emerald-500"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2.5 text-xs font-extrabold text-white hover:bg-emerald-500 shadow-md"
                       >
                         <Check className="h-4 w-4" />
                         Richtig (+{buzzerPoints})
@@ -599,12 +650,30 @@ export const JeopardyModerator: React.FC<Props> = ({ session }) => {
                             { sfx: 'wrong' }
                           )
                         }
-                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-rose-600 px-3 py-2.5 text-xs font-extrabold text-white hover:bg-rose-500"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-rose-600 px-3 py-2.5 text-xs font-extrabold text-white hover:bg-rose-500 shadow-md"
                       >
                         <X className="h-4 w-4" />
                         Falsch ({session.data.settings.deductOnWrong ? `-${buzzerPoints}` : '0'})
                       </button>
                     </div>
+
+                    {isTimerExpired && (
+                      <button
+                        onClick={() =>
+                          updateSession(
+                            (prev) =>
+                              prev.mode === 'jeopardy'
+                                ? passJeopardyTurnTimeout(prev)
+                                : prev,
+                            { sfx: 'wrong' }
+                          )
+                        }
+                        className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-950/40 py-2.5 text-xs font-bold text-rose-300 hover:bg-rose-900/50"
+                      >
+                        <Clock className="h-3.5 w-3.5" />
+                        Zeit abgelaufen ({session.data.settings.deductOnWrong ? `-${buzzerPoints}` : '0'}) → Buzzer wieder öffnen
+                      </button>
+                    )}
                   </div>
                 )}
 

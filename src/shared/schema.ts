@@ -88,9 +88,14 @@ export const ScaleQuizDataSchema = z.object({
   settings: z
     .object({
       defaultLives: z.number().int().min(1).max(10).default(3),
-      showPlacedValues: z.boolean().default(true)
+      showPlacedValues: z.boolean().default(true),
+      turnTimerSeconds: z.number().int().positive().nullable().default(30)
     })
-    .default({ defaultLives: 3, showPlacedValues: true }),
+    .default({
+      defaultLives: 3,
+      showPlacedValues: true,
+      turnTimerSeconds: 30
+    }),
   rounds: z.array(ScaleRoundSchema)
 });
 export type ScaleQuizData = z.infer<typeof ScaleQuizDataSchema>;
@@ -109,14 +114,134 @@ export const WeakestLinkQuestionSchema = z.object({
 });
 export type WeakestLinkQuestion = z.infer<typeof WeakestLinkQuestionSchema>;
 
+export const WeakestLinkTieBreakerSchema = z.object({
+  id: z.string().min(1),
+  promptText: z.string().min(1),
+  correctNumericValue: z.number(),
+  unit: z.string().optional().default(''),
+  explanation: z.string().optional()
+});
+export type WeakestLinkTieBreaker = z.infer<typeof WeakestLinkTieBreakerSchema>;
+
+export const BUILTIN_TIE_BREAKER_QUESTIONS: WeakestLinkTieBreaker[] = [
+  {
+    id: 'tb-1',
+    promptText: 'Wie viele Meter ist der Eiffelturm in Paris hoch (inklusive Antennenspitze)?',
+    correctNumericValue: 330,
+    unit: 'Meter'
+  },
+  {
+    id: 'tb-2',
+    promptText: 'In welchem Jahr sank die Titanic bei ihrer Jungfernfahrt?',
+    correctNumericValue: 1912,
+    unit: 'Jahr'
+  },
+  {
+    id: 'tb-3',
+    promptText: 'Wie viele Tasten hat ein klassischer Standard-Konzertflügel?',
+    correctNumericValue: 88,
+    unit: 'Tasten'
+  },
+  {
+    id: 'tb-4',
+    promptText: 'Wie viele Zähne hat ein erwachsener Mensch normalerweise (inklusive Weisheitszähne)?',
+    correctNumericValue: 32,
+    unit: 'Zähne'
+  },
+  {
+    id: 'tb-5',
+    promptText: 'Wie viele Meter misst eine reguläre Marathon-Distanz genau?',
+    correctNumericValue: 42195,
+    unit: 'Meter'
+  },
+  {
+    id: 'tb-6',
+    promptText: 'Wie viele Knochen hat das Skelett eines erwachsenen Menschen durchschnittlich?',
+    correctNumericValue: 206,
+    unit: 'Knochen'
+  },
+  {
+    id: 'tb-7',
+    promptText: 'Wie viele Länder sind derzeit Mitglied der Europäischen Union (EU)?',
+    correctNumericValue: 27,
+    unit: 'Länder'
+  },
+  {
+    id: 'tb-8',
+    promptText: 'In welchem Jahr landete Apollo 11 erstmals auf dem Mond?',
+    correctNumericValue: 1969,
+    unit: 'Jahr'
+  },
+  {
+    id: 'tb-9',
+    promptText: 'Wie viele Stockwerke hat das höchste Gebäude der Welt, der Burj Khalifa in Dubai?',
+    correctNumericValue: 163,
+    unit: 'Stockwerke'
+  },
+  {
+    id: 'tb-10',
+    promptText: 'Wie viele Felder hat ein Standard-Schachbrett insgesamt?',
+    correctNumericValue: 64,
+    unit: 'Felder'
+  },
+  {
+    id: 'tb-11',
+    promptText: 'Bei wie vielen Grad Fahrenheit kocht reines Wasser auf Meereshöhe?',
+    correctNumericValue: 212,
+    unit: '°F'
+  },
+  {
+    id: 'tb-12',
+    promptText: 'Wie viele Streifen hat die Nationalflagge der USA (Stars and Stripes)?',
+    correctNumericValue: 13,
+    unit: 'Streifen'
+  }
+];
+
+export const BUILTIN_FINAL_QUESTIONS: WeakestLinkQuestion[] = [
+  {
+    id: 'final-q-1',
+    category: 'Allgemeinwissen',
+    promptText: 'Wie viele Planeten hat unser Sonnensystem?',
+    answerText: '8 Planeten'
+  },
+  {
+    id: 'final-q-2',
+    category: 'Sport',
+    promptText: 'Aus wie vielen Spielern besteht ein reguläres Basketball-Team auf dem Feld?',
+    answerText: '5 Spieler'
+  },
+  {
+    id: 'final-q-3',
+    category: 'Chemie',
+    promptText: 'Welches chemische Element hat das Elementsymbol „Au“?',
+    answerText: 'Gold'
+  },
+  {
+    id: 'final-q-4',
+    category: 'Geografie',
+    promptText: 'In welchem Land befinden sich die berühmten Pyramiden von Gizeh?',
+    answerText: 'Ägypten'
+  },
+  {
+    id: 'final-q-5',
+    category: 'Mathematik',
+    promptText: 'Wie viele Nullen hat die Zahl eine Milliarde?',
+    answerText: '9 Nullen (1.000.000.000)'
+  }
+];
+
 export const WeakestLinkQuizDataSchema = z.object({
   mode: z.literal('weakest_link'),
   settings: z.object({
     defaultLives: z.number().int().min(1).max(10).default(3),
     roundDurationSeconds: z.number().int().positive().nullable().default(120),
-    shuffleQuestions: z.boolean().default(false)
+    shuffleQuestions: z.boolean().default(false),
+    questionsPerRoundPerPlayer: z.number().int().min(1).max(20).default(3)
   }),
-  questions: z.array(WeakestLinkQuestionSchema)
+  questions: z.array(WeakestLinkQuestionSchema),
+  tieBreakers: z.array(WeakestLinkTieBreakerSchema).default([]).optional(),
+  finalQuestions: z.array(WeakestLinkQuestionSchema).default([]).optional()
 });
 export type WeakestLinkQuizData = z.infer<typeof WeakestLinkQuizDataSchema>;
 

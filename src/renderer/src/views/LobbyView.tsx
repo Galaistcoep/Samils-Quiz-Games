@@ -49,6 +49,19 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
         : 3
   );
 
+  const [scaleTimerSeconds, setScaleTimerSeconds] = useState<number | null>(
+    quiz.config.mode === 'scale'
+      ? (quiz.config.settings?.turnTimerSeconds ?? 30)
+      : null
+  );
+
+  const [weakestLinkQuestionsPerPlayer, setWeakestLinkQuestionsPerPlayer] =
+    useState<number>(
+      quiz.config.mode === 'weakest_link'
+        ? (quiz.config.settings?.questionsPerRoundPerPlayer ?? 3)
+        : 3
+    );
+
   useEffect(() => {
     void (async () => {
       const [pList, dList, status] = await Promise.all([
@@ -126,7 +139,17 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
         color: p.color,
         avatar: p.avatar
       })),
-      { startingLives }
+      {
+        startingLives,
+        timerSeconds:
+          quiz.config.mode === 'scale'
+            ? (scaleTimerSeconds ?? undefined)
+            : undefined,
+        questionsPerRoundPerPlayer:
+          quiz.config.mode === 'weakest_link'
+            ? weakestLinkQuestionsPerPlayer
+            : undefined
+      }
     );
 
     onMatchStarted();
@@ -375,6 +398,86 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                   </button>
                 </div>
               </div>
+
+              {quiz.config.mode === 'scale' && (
+                <div className="flex items-center justify-between border-t border-slate-800/80 pt-3">
+                  <div>
+                    <span className="block text-sm text-slate-300">
+                      Zug-Timer (Moderator-Start)
+                    </span>
+                    <span className="text-xs text-slate-500">
+                      Mod startet bei Bedarf manuell
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setScaleTimerSeconds((v) =>
+                          v === null ? 30 : Math.max(10, v - 5)
+                        )
+                      }
+                      className="h-8 w-8 rounded-lg bg-slate-800 font-bold text-white hover:bg-slate-700"
+                    >
+                      -
+                    </button>
+                    <span className="w-14 text-center text-sm font-bold text-amber-400">
+                      {scaleTimerSeconds ? `${scaleTimerSeconds}s` : 'Aus'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setScaleTimerSeconds((v) =>
+                          v === null ? 30 : Math.min(180, v + 5)
+                        )
+                      }
+                      className="h-8 w-8 rounded-lg bg-slate-800 font-bold text-white hover:bg-slate-700"
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {quiz.config.mode === 'weakest_link' && (
+                <div className="flex items-center justify-between border-t border-slate-800/80 pt-3">
+                  <div>
+                    <span className="block text-sm text-slate-300">
+                      Fragen pro Runde/pro Person
+                    </span>
+                    <span className="text-xs text-slate-500">
+                      Danach beginnt automatisch die Abstimmung
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setWeakestLinkQuestionsPerPlayer((v) =>
+                          Math.max(1, v - 1)
+                        )
+                      }
+                      className="h-8 w-8 rounded-lg bg-slate-800 font-bold text-white hover:bg-slate-700"
+                    >
+                      -
+                    </button>
+                    <span className="w-14 text-center text-sm font-bold text-rose-300">
+                      {weakestLinkQuestionsPerPlayer}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setWeakestLinkQuestionsPerPlayer((v) =>
+                          Math.min(20, v + 1)
+                        )
+                      }
+                      className="h-8 w-8 rounded-lg bg-slate-800 font-bold text-white hover:bg-slate-700"
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>

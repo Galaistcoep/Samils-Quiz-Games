@@ -1,12 +1,17 @@
 import React from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
   CheckCircle2,
   Eye,
   EyeOff,
   Heart,
   Image as ImageIcon,
+  Pause,
+  Play,
+  RotateCcw,
   Sparkles,
+  Timer,
   Trophy,
   XCircle
 } from 'lucide-react';
@@ -17,6 +22,7 @@ import {
   advanceScaleTurn,
   getValidScaleSlotIndices,
   isValidScaleSlot,
+  passScaleTurnTimeout,
   revealScalePlacement,
   selectScaleCandidateSlot,
   selectScalePoolItem,
@@ -32,6 +38,8 @@ interface Props {
 export const ScaleModerator: React.FC<Props> = ({ session }) => {
   const updateSession = useSessionStore((s) => s.updateSession);
   const adjustPlayerLives = useSessionStore((s) => s.adjustPlayerLives);
+  const toggleTimerRunning = useSessionStore((s) => s.toggleTimerRunning);
+  const resetTimer = useSessionStore((s) => s.resetTimer);
   const crowdOpen = useSessionStore((s) => s.crowdStatus.isOpen);
 
   const round = session.data.rounds[session.roundIndex];
@@ -170,6 +178,58 @@ export const ScaleModerator: React.FC<Props> = ({ session }) => {
               </>
             )}
           </button>
+
+          {session.timer && (
+            <div className="flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 shadow-inner">
+              <Timer className="h-4 w-4 text-amber-400" />
+              <span
+                className={`text-sm font-black tabular-nums ${
+                  session.timer.remainingSeconds === 0
+                    ? 'animate-pulse text-rose-400'
+                    : session.timer.remainingSeconds <= 5
+                      ? 'text-amber-300'
+                      : 'text-white'
+                }`}
+              >
+                {session.timer.remainingSeconds}s
+                {session.timer.remainingSeconds === 0 && ' (Zeit um!)'}
+              </span>
+              <button
+                type="button"
+                onClick={toggleTimerRunning}
+                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                  session.timer.running
+                    ? 'bg-amber-500/20 text-amber-300 hover:bg-amber-500/30'
+                    : 'bg-emerald-600 text-white hover:bg-emerald-500'
+                }`}
+                title={
+                  session.timer.running
+                    ? 'Timer pausieren'
+                    : 'Timer manuell für diesen Zug starten'
+                }
+              >
+                {session.timer.running ? (
+                  <>
+                    <Pause className="h-3.5 w-3.5" />
+                    Pause
+                  </>
+                ) : (
+                  <>
+                    <Play className="h-3.5 w-3.5" />
+                    Start
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => resetTimer()}
+                className="rounded-lg bg-slate-800 p-1 text-slate-400 hover:bg-slate-700 hover:text-white"
+                title="Timer zurücksetzen"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Players & Moderator Life Controls */}
@@ -447,16 +507,40 @@ export const ScaleModerator: React.FC<Props> = ({ session }) => {
               </div>
 
               {session.phase === 'PLACING' ? (
-                <button
-                  disabled={session.candidateSlotIndex === null}
-                  onClick={handleReveal}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-3.5 text-sm font-extrabold text-white shadow-lg shadow-emerald-600/20 hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  <Eye className="h-4 w-4" />
-                  {session.candidateSlotIndex === null
-                    ? 'Oben auf der Skala erst einen Slot wählen…'
-                    : `Slot #${session.candidateSlotIndex + 1} jetzt einloggen & auflösen!`}
-                </button>
+                <div className="space-y-2">
+                  <button
+                    disabled={session.candidateSlotIndex === null}
+                    onClick={handleReveal}
+                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-3.5 text-sm font-extrabold text-white shadow-lg shadow-emerald-600/20 hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <Eye className="h-4 w-4" />
+                    {session.candidateSlotIndex === null
+                      ? 'Oben auf der Skala erst einen Slot wählen…'
+                      : `Slot #${session.candidateSlotIndex + 1} jetzt einloggen & auflösen!`}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateSession(
+                        (prev) =>
+                          prev.mode === 'scale'
+                            ? passScaleTurnTimeout(prev)
+                            : prev,
+                        { sfx: 'lifeLost' }
+                      )
+                    }
+                    className={`flex w-full items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-bold transition ${
+                      session.timer?.remainingSeconds === 0
+                        ? 'border-rose-500 bg-rose-600/30 text-rose-200 ring-2 ring-rose-500/50 hover:bg-rose-600/40'
+                        : 'border-slate-700 bg-slate-800/80 text-slate-300 hover:border-rose-500/50 hover:bg-rose-950/30 hover:text-rose-200'
+                    }`}
+                    title="Spieler hat keine Antwort abgegeben oder Zeit ist abgelaufen. 1 Leben wird abgezogen, keine geheimen Werte werden verraten, Zug wechselt."
+                  >
+                    <AlertTriangle className="h-4 w-4 text-rose-400" />
+                    Keine Antwort / Zeit abgelaufen (1 Leben abziehen & Weiter)
+                  </button>
+                </div>
               ) : (
                 <div className="space-y-3">
                   <div
@@ -499,6 +583,36 @@ export const ScaleModerator: React.FC<Props> = ({ session }) => {
                 </div>
               )}
             </>
+          )}
+
+          {!currentItem && session.phase === 'PLACING' && (
+            <div className="space-y-3 rounded-2xl border border-slate-800 bg-slate-950 p-4 text-center">
+              <p className="text-xs font-medium text-slate-400">
+                Wähle links im Pool eine freistehende Option für{' '}
+                {activePlayer?.name ?? 'den Spieler'} aus.
+              </p>
+              <button
+                type="button"
+                onClick={() =>
+                  updateSession(
+                    (prev) =>
+                      prev.mode === 'scale'
+                        ? passScaleTurnTimeout(prev)
+                        : prev,
+                    { sfx: 'lifeLost' }
+                  )
+                }
+                className={`flex w-full items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-bold transition ${
+                  session.timer?.remainingSeconds === 0
+                    ? 'border-rose-500 bg-rose-600/30 text-rose-200 ring-2 ring-rose-500/50 hover:bg-rose-600/40'
+                    : 'border-slate-700 bg-slate-800/80 text-slate-300 hover:border-rose-500/50 hover:bg-rose-950/30 hover:text-rose-200'
+                }`}
+                title="Spieler hat keine Antwort abgegeben oder Zeit ist abgelaufen. 1 Leben wird abgezogen, keine Auflösung auf der Skala, Zug wechselt zum nächsten Spieler."
+              >
+                <AlertTriangle className="h-4 w-4 text-rose-400" />
+                Keine Antwort / Zeit abgelaufen (1 Leben abziehen & Weiter)
+              </button>
+            </div>
           )}
         </div>
       </div>

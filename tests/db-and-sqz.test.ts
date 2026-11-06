@@ -101,7 +101,8 @@ describe('SQLite Repositories, Media Vault & .sqz Sharing', () => {
         settings: {
           defaultLives: 3,
           roundDurationSeconds: 60,
-          shuffleQuestions: false
+          shuffleQuestions: false,
+          questionsPerRoundPerPlayer: 3
         },
         questions: [
           {
@@ -110,7 +111,8 @@ describe('SQLite Repositories, Media Vault & .sqz Sharing', () => {
             promptMediaId: asset1.id,
             answerText: 'Ein Testbild'
           }
-        ]
+        ],
+        tieBreakers: []
       }
     });
 

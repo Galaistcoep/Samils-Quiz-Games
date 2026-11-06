@@ -96,6 +96,7 @@ export interface ScaleSessionState {
   turnsTakenInCycle: number;
   eliminationCycleByPlayerId: Record<string, number>;
   lastRoundResults: ScaleRoundResultEntry[] | null;
+  timer: TimerState | null;
   placedItems: ScaleItem[]; // Sorted ascending by numericValue (index 0 = lowest, last = highest)
   remainingItems: ScaleItem[];
   currentItem: ScaleItem | null;
@@ -110,6 +111,33 @@ export interface WeakestLinkRoundStat {
   votes: number;
 }
 
+export interface WeakestLinkTieBreakerState {
+  tiedPlayerIds: string[];
+  question: {
+    id: string;
+    promptText: string;
+    correctNumericValue: number;
+    unit?: string;
+  };
+  questionPoolIndex: number;
+  guesses: Record<string, number | null>;
+  revealed: boolean;
+  winnerPlayerId: string | null;
+  loserPlayerId: string | null;
+}
+
+export interface WeakestLinkFinalState {
+  stage: 'INTRO' | 'PLAYER_1' | 'SWITCH' | 'PLAYER_2' | 'REVEAL';
+  player1Id: string;
+  player2Id: string;
+  questions: WeakestLinkQuizData['questions'];
+  currentQuestionIndex: number;
+  player1Answers: Record<string, boolean>; // questionId -> isCorrect
+  player2Answers: Record<string, boolean>; // questionId -> isCorrect
+  revealIndex: number;
+  winnerPlayerId: string | null;
+}
+
 export interface WeakestLinkSessionState {
   mode: 'weakest_link';
   quizId: string;
@@ -119,14 +147,23 @@ export interface WeakestLinkSessionState {
   players: SessionPlayer[];
   activePlayerId: string | null;
   roundNumber: number;
+  questionsPerRoundPerPlayer: number;
   questionCursor: number;
   orderedQuestions: WeakestLinkQuizData['questions'];
   showQuestionOnCrowd: boolean;
   answerRevealed: boolean;
   roundStats: Record<string, WeakestLinkRoundStat>;
   lastLifeLostPlayerId: string | null;
+  tieBreaker: WeakestLinkTieBreakerState | null;
+  final: WeakestLinkFinalState | null;
   timer: TimerState | null;
-  phase: 'QUESTIONING' | 'VOTING' | 'LIFE_LOST' | 'FINISHED';
+  phase:
+    | 'QUESTIONING'
+    | 'VOTING'
+    | 'TIE_BREAKER'
+    | 'FINAL'
+    | 'LIFE_LOST'
+    | 'FINISHED';
 }
 
 export type FullGameSession =
@@ -205,6 +242,7 @@ export interface PublicScaleState {
   placedItems: PublicScalePlacedItem[]; // Sorted ascending (0 = left/lowest, last = right/highest)
   poolItems: PublicScalePoolItem[];
   remainingCount: number;
+  timer: TimerState | null;
   currentItem: {
     id: string;
     label: string;
@@ -218,16 +256,69 @@ export interface PublicScaleState {
   phase: 'PLACING' | 'REVEALED' | 'ROUND_SUMMARY' | 'FINISHED';
 }
 
+export interface PublicWeakestLinkTieBreaker {
+  tiedPlayerIds: string[];
+  promptText: string;
+  unit?: string;
+  revealed: boolean;
+  correctNumericValue: number | null;
+  guesses: Record<
+    string,
+    {
+      guess: number | null;
+      diff: number | null;
+      isWinner: boolean;
+      isLoser: boolean;
+    }
+  >;
+  winnerPlayerId: string | null;
+  loserPlayerId: string | null;
+}
+
+export interface PublicWeakestLinkFinalState {
+  stage: 'INTRO' | 'PLAYER_1' | 'SWITCH' | 'PLAYER_2' | 'REVEAL';
+  player1Id: string;
+  player2Id: string;
+  totalQuestions: number;
+  currentQuestionIndex: number;
+  currentQuestion: {
+    category?: string;
+    promptText: string;
+    promptMedia: MediaAssetRef | null;
+  } | null;
+  revealIndex: number;
+  revealedQuestions: Array<{
+    id: string;
+    promptText: string;
+    answerText: string;
+    category?: string;
+    player1Correct: boolean;
+    player2Correct: boolean;
+  }>;
+  player1Score: number;
+  player2Score: number;
+  winnerPlayerId: string | null;
+}
+
 export interface PublicWeakestLinkState {
   mode: 'weakest_link';
   quizTitle: string;
   players: SessionPlayer[];
   activePlayerId: string | null;
   roundNumber: number;
-  phase: 'QUESTIONING' | 'VOTING' | 'LIFE_LOST' | 'FINISHED';
+  questionsPerRoundPerPlayer: number;
+  phase:
+    | 'QUESTIONING'
+    | 'VOTING'
+    | 'TIE_BREAKER'
+    | 'FINAL'
+    | 'LIFE_LOST'
+    | 'FINISHED';
   timer: TimerState | null;
   roundStats: Record<string, WeakestLinkRoundStat>;
   lastLifeLostPlayerId: string | null;
+  tieBreaker: PublicWeakestLinkTieBreaker | null;
+  final: PublicWeakestLinkFinalState | null;
   currentQuestion: {
     category?: string;
     promptText: string;

@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion } from 'motion/react';
-import { CheckCircle2, Heart, Image as ImageIcon, Trophy, XCircle } from 'lucide-react';
+import { CheckCircle2, Heart, Image as ImageIcon, Timer, Trophy, XCircle } from 'lucide-react';
 import type { CrowdMediaCommand, PublicScaleState } from '@shared/game-state';
 import { getMediaAssetUrl } from '@shared/schema';
 
@@ -125,6 +125,27 @@ export const ScaleCrowd: React.FC<Props> = ({ state }) => {
               Am Zug: {activePlayer.avatar} {activePlayer.name} ({activePlayer.lives} ❤️)
             </p>
           )}
+          {state.timer &&
+            (state.timer.running ||
+              state.timer.remainingSeconds === 0 ||
+              state.timer.remainingSeconds < state.timer.totalSeconds) && (
+              <div
+                className={`mt-2 inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1 text-xs font-black tracking-wider shadow-lg ${
+                  state.timer.remainingSeconds === 0
+                    ? 'animate-pulse border-rose-500 bg-rose-500/25 text-rose-300'
+                    : state.timer.remainingSeconds <= 5
+                      ? 'border-amber-400 bg-amber-500/25 text-amber-300'
+                      : 'border-slate-700 bg-slate-900/90 text-amber-200'
+                }`}
+              >
+                <Timer className="h-3.5 w-3.5" />
+                <span>
+                  {state.timer.remainingSeconds === 0
+                    ? 'ZEIT ABGELAUFEN!'
+                    : `ZEIT: ${state.timer.remainingSeconds}s`}
+                </span>
+              </div>
+            )}
         </div>
 
         <div className="text-right">

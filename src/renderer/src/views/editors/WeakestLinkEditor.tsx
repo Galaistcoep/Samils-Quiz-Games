@@ -8,13 +8,16 @@ import {
   Music,
   Plus,
   Save,
-  Trash2
+  Swords,
+  Trash2,
+  Trophy
 } from 'lucide-react';
 import type {
   MediaAssetRef,
   QuizDocument,
   WeakestLinkQuestion,
-  WeakestLinkQuizData
+  WeakestLinkQuizData,
+  WeakestLinkTieBreaker
 } from '@shared/schema';
 import { MediaPicker } from '../../components/media/MediaPicker';
 
@@ -28,7 +31,8 @@ function createDefaultWeakestLinkData(): WeakestLinkQuizData {
     settings: {
       defaultLives: 3,
       roundDurationSeconds: 90,
-      shuffleQuestions: false
+      shuffleQuestions: false,
+      questionsPerRoundPerPlayer: 3
     },
     questions: [
       {
@@ -37,7 +41,9 @@ function createDefaultWeakestLinkData(): WeakestLinkQuizData {
         promptText: 'Wie viele Kontinente gibt es auf der Erde?',
         answerText: '7 Kontinente'
       }
-    ]
+    ],
+    tieBreakers: [],
+    finalQuestions: []
   };
 }
 
@@ -74,6 +80,76 @@ export const WeakestLinkEditor: React.FC<WeakestLinkEditorProps> = ({
   const [expandedId, setExpandedId] = useState<string | null>(
     data.questions[0]?.id ?? null
   );
+
+  const [tbPrompt, setTbPrompt] = useState('');
+  const [tbValue, setTbValue] = useState<string>('');
+  const [tbUnit, setTbUnit] = useState('');
+
+  const addTieBreaker = (e: React.FormEvent): void => {
+    e.preventDefault();
+    if (!tbPrompt.trim() || tbValue === '' || isNaN(Number(tbValue))) return;
+    const newTb: WeakestLinkTieBreaker = {
+      id: uid(),
+      promptText: tbPrompt.trim(),
+      correctNumericValue: Number(tbValue),
+      unit: tbUnit.trim()
+    };
+    setData((prev) => ({
+      ...prev,
+      tieBreakers: [...(prev.tieBreakers ?? []), newTb]
+    }));
+    setTbPrompt('');
+    setTbValue('');
+    setTbUnit('');
+  };
+
+  const removeTieBreaker = (id: string): void => {
+    setData((prev) => ({
+      ...prev,
+      tieBreakers: (prev.tieBreakers ?? []).filter((tb) => tb.id !== id)
+    }));
+  };
+
+  const [quickFinalCat, setQuickFinalCat] = useState('');
+  const [quickFinalPrompt, setQuickFinalPrompt] = useState('');
+  const [quickFinalAnswer, setQuickFinalAnswer] = useState('');
+  const [expandedFinalId, setExpandedFinalId] = useState<string | null>(null);
+
+  const handleQuickAddFinal = (e: React.FormEvent): void => {
+    e.preventDefault();
+    if (!quickFinalPrompt.trim() || !quickFinalAnswer.trim()) return;
+    const newQ: WeakestLinkQuestion = {
+      id: uid(),
+      category: quickFinalCat.trim() || undefined,
+      promptText: quickFinalPrompt.trim(),
+      answerText: quickFinalAnswer.trim()
+    };
+    setData((prev) => ({
+      ...prev,
+      finalQuestions: [...(prev.finalQuestions ?? []), newQ]
+    }));
+    setQuickFinalPrompt('');
+    setQuickFinalAnswer('');
+  };
+
+  const updateFinalQuestion = (
+    id: string,
+    updater: (q: WeakestLinkQuestion) => WeakestLinkQuestion
+  ): void => {
+    setData((prev) => ({
+      ...prev,
+      finalQuestions: (prev.finalQuestions ?? []).map((q) =>
+        q.id === id ? updater(q) : q
+      )
+    }));
+  };
+
+  const deleteFinalQuestion = (id: string): void => {
+    setData((prev) => ({
+      ...prev,
+      finalQuestions: (prev.finalQuestions ?? []).filter((q) => q.id !== id)
+    }));
+  };
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -250,6 +326,31 @@ export const WeakestLinkEditor: React.FC<WeakestLinkEditorProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-6 border-t border-slate-800 pt-3 sm:col-span-3">
+            <div className="flex items-center gap-2 text-xs text-slate-300">
+              <span className="font-medium text-rose-300">
+                Fragen pro Runde/pro Person:
+              </span>
+              <input
+                type="number"
+                min={1}
+                max={20}
+                value={data.settings.questionsPerRoundPerPlayer ?? 3}
+                onChange={(e) =>
+                  setData((prev) => ({
+                    ...prev,
+                    settings: {
+                      ...prev.settings,
+                      questionsPerRoundPerPlayer: Math.max(
+                        1,
+                        Math.min(20, Number(e.target.value) || 3)
+                      )
+                    }
+                  }))
+                }
+                className="w-16 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs font-bold text-rose-300"
+              />
+            </div>
+
             <div className="flex items-center gap-2 text-xs text-slate-300">
               <span>Standard-Leben:</span>
               <input
@@ -492,6 +593,192 @@ export const WeakestLinkEditor: React.FC<WeakestLinkEditorProps> = ({
               </div>
             );
           })}
+        </div>
+
+        {/* Tie-Breakers (Schätzfragen bei Gleichstand) */}
+        <div className="space-y-4 rounded-2xl border border-amber-500/30 bg-amber-950/10 p-5">
+          <div className="flex items-center gap-2">
+            <Swords className="h-5 w-5 text-amber-400" />
+            <h2 className="text-sm font-black uppercase tracking-wider text-amber-200">
+              Stichfragen (Schätzfragen bei Stimmengleichstand)
+            </h2>
+          </div>
+          <p className="text-xs text-slate-400">
+            Kommt es in der Abstimmung zu einem Gleichstand, entscheidet eine
+            Schätzfrage (wer näher am richtigen Wert liegt, gewinnt). Das Spiel
+            bringt bereits 12 Standard-Schätzfragen mit. Hier kannst du zusätzlich
+            eigene Schätzfragen speziell für dieses Quiz hinterlegen:
+          </p>
+
+          <form
+            onSubmit={addTieBreaker}
+            className="grid grid-cols-1 gap-2.5 sm:grid-cols-12"
+          >
+            <input
+              type="text"
+              value={tbPrompt}
+              onChange={(e) => setTbPrompt(e.target.value)}
+              placeholder="Schätzfrage (z. B. Wie viele Meter ist der Eiffelturm hoch?)"
+              className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white sm:col-span-6"
+            />
+            <input
+              type="number"
+              value={tbValue}
+              onChange={(e) => setTbValue(e.target.value)}
+              placeholder="Richtiger Zahlenwert (z. B. 330)"
+              className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-bold text-amber-300 sm:col-span-3"
+            />
+            <input
+              type="text"
+              value={tbUnit}
+              onChange={(e) => setTbUnit(e.target.value)}
+              placeholder="Einheit (z. B. Meter)"
+              className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white sm:col-span-2"
+            />
+            <button
+              type="submit"
+              disabled={!tbPrompt.trim() || tbValue === ''}
+              className="inline-flex items-center justify-center gap-1 rounded-xl bg-amber-500 px-3 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-50 sm:col-span-1"
+            >
+              <Plus className="h-4 w-4" />
+            </button>
+          </form>
+
+          {data.tieBreakers && data.tieBreakers.length > 0 && (
+            <div className="space-y-2 pt-2">
+              <span className="text-xs font-bold text-amber-300">
+                Eigene Schätzfragen ({data.tieBreakers.length}):
+              </span>
+              <div className="space-y-1.5">
+                {data.tieBreakers.map((tb) => (
+                  <div
+                    key={tb.id}
+                    className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2 text-xs"
+                  >
+                    <div>
+                      <span className="font-semibold text-white">
+                        {tb.promptText}
+                      </span>{' '}
+                      —{' '}
+                      <span className="font-bold text-emerald-400">
+                        {tb.correctNumericValue} {tb.unit}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => removeTieBreaker(tb.id)}
+                      className="text-slate-500 hover:text-rose-400"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Final Questions (2-Player Finale) */}
+        <div className="space-y-4 rounded-2xl border border-indigo-500/30 bg-indigo-950/15 p-5">
+          <div className="flex items-center gap-2">
+            <Trophy className="h-5 w-5 text-indigo-400" />
+            <h2 className="text-sm font-black uppercase tracking-wider text-indigo-200">
+              Final-Fragen (1-gegen-1 Finale)
+            </h2>
+          </div>
+          <p className="text-xs text-slate-400">
+            Wenn nur noch 2 Spieler übrig sind, beginnt die Finalrunde: Spieler 2
+            verlässt den Raum, Spieler 1 beantwortet diese Fragen. Danach wechseln die
+            Spieler und Spieler 2 erhält dieselben Fragen. Am Ende werden beide Spieler
+            Frage für Frage verglichen. (Falls leer, stehen 5 vorinstallierte Final-Fragen bereit).
+          </p>
+
+          <form
+            onSubmit={handleQuickAddFinal}
+            className="grid grid-cols-1 gap-2.5 sm:grid-cols-12"
+          >
+            <input
+              type="text"
+              value={quickFinalCat}
+              onChange={(e) => setQuickFinalCat(e.target.value)}
+              placeholder="Kategorie (optional)"
+              className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white sm:col-span-3"
+            />
+            <input
+              type="text"
+              value={quickFinalPrompt}
+              onChange={(e) => setQuickFinalPrompt(e.target.value)}
+              placeholder="Final-Frage…"
+              className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white sm:col-span-5"
+            />
+            <input
+              type="text"
+              value={quickFinalAnswer}
+              onChange={(e) => setQuickFinalAnswer(e.target.value)}
+              placeholder="Richtige Antwort…"
+              className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-bold text-emerald-300 sm:col-span-3"
+            />
+            <button
+              type="submit"
+              disabled={!quickFinalPrompt.trim() || !quickFinalAnswer.trim()}
+              className="inline-flex items-center justify-center gap-1 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-bold text-white hover:bg-indigo-500 disabled:opacity-50 sm:col-span-1"
+            >
+              <Plus className="h-4 w-4" />
+            </button>
+          </form>
+
+          {data.finalQuestions && data.finalQuestions.length > 0 && (
+            <div className="space-y-2 pt-2">
+              <span className="text-xs font-bold text-indigo-300">
+                Eigene Final-Fragen ({data.finalQuestions.length}):
+              </span>
+              <div className="space-y-2">
+                {data.finalQuestions.map((fq, idx) => (
+                  <div
+                    key={fq.id}
+                    className="space-y-2 rounded-xl border border-slate-800 bg-slate-950 p-3.5"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-indigo-400">
+                        Final-Frage #{idx + 1}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => deleteFinalQuestion(fq.id)}
+                        className="text-slate-500 hover:text-rose-400"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                    <input
+                      type="text"
+                      value={fq.promptText}
+                      onChange={(e) =>
+                        updateFinalQuestion(fq.id, (q) => ({
+                          ...q,
+                          promptText: e.target.value
+                        }))
+                      }
+                      className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-white"
+                      placeholder="Fragetext"
+                    />
+                    <input
+                      type="text"
+                      value={fq.answerText}
+                      onChange={(e) =>
+                        updateFinalQuestion(fq.id, (q) => ({
+                          ...q,
+                          answerText: e.target.value
+                        }))
+                      }
+                      className="w-full rounded-lg border border-emerald-500/40 bg-slate-900 px-3 py-1.5 text-xs font-bold text-emerald-300"
+                      placeholder="Richtige Antwort"
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>

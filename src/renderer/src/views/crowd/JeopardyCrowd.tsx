@@ -109,13 +109,17 @@ export const JeopardyCrowd: React.FC<Props> = ({ state, incomingCommand }) => {
               )}
               {state.timer && (
                 <span
-                  className={`rounded-xl border px-4 py-1.5 font-mono text-base font-black ${
-                    state.timer.remainingSeconds <= 5
-                      ? 'border-rose-500 bg-rose-500/20 text-rose-300 animate-pulse'
-                      : 'border-sky-500/40 bg-sky-500/15 text-sky-300'
+                  className={`rounded-xl border px-4 py-1.5 font-mono text-base font-black transition-all ${
+                    state.timer.remainingSeconds === 0
+                      ? 'border-rose-500 bg-rose-600/30 text-rose-200 ring-2 ring-rose-500/60 animate-pulse shadow-lg shadow-rose-950/60'
+                      : state.timer.remainingSeconds <= 5
+                        ? 'border-rose-500 bg-rose-500/20 text-rose-300 animate-pulse'
+                        : 'border-sky-500/40 bg-sky-500/15 text-sky-300'
                   }`}
                 >
-                  ⏱ {state.timer.remainingSeconds}s
+                  {state.timer.remainingSeconds === 0
+                    ? '⏱ 0s • ZEIT ABGELAUFEN!'
+                    : `⏱ ${state.timer.remainingSeconds}s`}
                 </span>
               )}
             </div>
@@ -128,13 +132,25 @@ export const JeopardyCrowd: React.FC<Props> = ({ state, incomingCommand }) => {
               const buzzerPlayer = state.players.find(
                 (p) => p.id === state.activeClue?.activeBuzzerPlayerId
               );
+              const isTimeUp = state.timer && state.timer.remainingSeconds === 0;
 
               if (state.activeClue.stage === 'TURN_ATTEMPT' && turnPlayer) {
                 return (
-                  <div className="inline-flex items-center gap-2.5 rounded-2xl border border-indigo-400/50 bg-indigo-950/60 px-5 py-2 text-sm font-extrabold text-indigo-200 shadow-lg">
-                    <UserCheck className="h-4 w-4 text-indigo-400" />
+                  <div
+                    className={`inline-flex items-center gap-2.5 rounded-2xl border px-5 py-2 text-sm font-extrabold shadow-lg transition-all ${
+                      isTimeUp
+                        ? 'border-rose-500/80 bg-rose-950/80 text-rose-200 ring-2 ring-rose-500/50 animate-pulse'
+                        : 'border-indigo-400/50 bg-indigo-950/60 text-indigo-200'
+                    }`}
+                  >
+                    <UserCheck className={`h-4 w-4 ${isTimeUp ? 'text-rose-400' : 'text-indigo-400'}`} />
                     <span>
                       Am Zug: <strong>{turnPlayer.avatar} {turnPlayer.name}</strong> ({state.activeClue.points} Pkt.)
+                      {isTimeUp && (
+                        <span className="ml-2.5 rounded-md bg-rose-500/30 px-2 py-0.5 text-xs font-black text-rose-200 uppercase">
+                          Zeit abgelaufen!
+                        </span>
+                      )}
                     </span>
                   </div>
                 );
@@ -151,10 +167,21 @@ export const JeopardyCrowd: React.FC<Props> = ({ state, incomingCommand }) => {
 
               if (state.activeClue.stage === 'BUZZER_ATTEMPT' && buzzerPlayer) {
                 return (
-                  <div className="inline-flex items-center gap-2.5 rounded-2xl border-2 border-amber-400 bg-amber-950/70 px-6 py-2.5 text-base font-black text-amber-200 shadow-lg">
-                    <Bell className="h-5 w-5 text-amber-400" />
+                  <div
+                    className={`inline-flex items-center gap-2.5 rounded-2xl border-2 px-6 py-2.5 text-base font-black shadow-lg transition-all ${
+                      isTimeUp
+                        ? 'border-rose-500 bg-rose-950/85 text-rose-200 ring-2 ring-rose-500/50 animate-pulse'
+                        : 'border-amber-400 bg-amber-950/70 text-amber-200'
+                    }`}
+                  >
+                    <Bell className={`h-5 w-5 ${isTimeUp ? 'text-rose-400' : 'text-amber-400'}`} />
                     <span>
                       Gebuzzert: <strong>{buzzerPlayer.avatar} {buzzerPlayer.name}</strong> ({state.activeClue.buzzerPoints} Pkt.)
+                      {isTimeUp && (
+                        <span className="ml-2.5 rounded-md bg-rose-500/30 px-2 py-0.5 text-xs font-black text-rose-200 uppercase">
+                          Zeit abgelaufen!
+                        </span>
+                      )}
                     </span>
                   </div>
                 );

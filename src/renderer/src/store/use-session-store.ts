@@ -7,10 +7,7 @@ import type {
 } from '@shared/game-state';
 import type { QuizDocument } from '@shared/schema';
 import { playSynthesizedSfx } from '../audio/sfx';
-import {
-  createJeopardySession,
-  passJeopardyTurnTimeout
-} from '../engine/jeopardy-engine';
+import { createJeopardySession } from '../engine/jeopardy-engine';
 import { toPublicGameState } from '../engine/public-projector';
 import { createScaleSession } from '../engine/scale-engine';
 import { createWeakestLinkSession } from '../engine/weakest-link-engine';
@@ -27,7 +24,11 @@ interface SessionStore {
   startSession: (
     quiz: QuizDocument,
     roster: Array<{ id: string; name: string; color: string; avatar: string }>,
-    options?: { startingLives?: number }
+    options?: {
+      startingLives?: number;
+      timerSeconds?: number | null;
+      questionsPerRoundPerPlayer?: number;
+    }
   ) => void;
 
   updateSession: (
@@ -82,7 +83,8 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
         quiz.config,
         quiz.mediaMap,
         roster,
-        options?.startingLives
+        options?.startingLives,
+        options?.timerSeconds
       );
     } else {
       initial = createWeakestLinkSession(
@@ -91,7 +93,8 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
         quiz.config,
         quiz.mediaMap,
         roster,
-        options?.startingLives
+        options?.startingLives,
+        options?.questionsPerRoundPerPlayer
       );
     }
 
@@ -168,7 +171,7 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
   toggleTimerRunning: () => {
     get().updateSession(
       (prev) => {
-        if (prev.mode === 'scale' || !prev.timer) return prev;
+        if (!prev.timer) return prev;
         return {
           ...prev,
           timer: { ...prev.timer, running: !prev.timer.running }
@@ -181,7 +184,6 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
   resetTimer: (seconds) => {
     get().updateSession(
       (prev) => {
-        if (prev.mode === 'scale') return prev;
         const total = seconds ?? prev.timer?.totalSeconds ?? 60;
         return {
           ...prev,
@@ -194,11 +196,11 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
 
   tickTimerSecond: () => {
     const prev = get().session;
-    if (!prev || prev.mode === 'scale' || !prev.timer || !prev.timer.running) return;
+    if (!prev || !prev.timer || !prev.timer.running) return;
 
     const nextRemaining = Math.max(0, prev.timer.remainingSeconds - 1);
     const stillRunning = nextRemaining > 0;
-    let next: FullGameSession = {
+    const next: FullGameSession = {
       ...prev,
       timer: {
         ...prev.timer,
@@ -206,16 +208,6 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
         running: stillRunning
       }
     };
-
-    if (
-      nextRemaining === 0 &&
-      next.mode === 'jeopardy' &&
-      next.activeClue &&
-      (next.activeClue.stage === 'TURN_ATTEMPT' ||
-        next.activeClue.stage === 'BUZZER_ATTEMPT')
-    ) {
-      next = passJeopardyTurnTimeout(next);
-    }
 
     set({ session: next });
     broadcastToCrowd(next);

@@ -7,21 +7,36 @@ import {
   HeartCrack,
   Pause,
   Play,
+  RefreshCw,
   RotateCcw,
   SkipForward,
+  Swords,
+  Trophy,
+  Users,
   Vote,
   X
 } from 'lucide-react';
-import type { WeakestLinkSessionState } from '@shared/game-state';
+import type { SessionPlayer, WeakestLinkSessionState } from '@shared/game-state';
 import { StageMediaView } from '../../components/media/StageMediaView';
 import {
   adjustWeakestLinkVote,
+  answerFinalQuestion,
   answerWeakestLinkQuestion,
+  cancelWeakestLinkTieBreaker,
+  cycleWeakestLinkTieBreakerQuestion,
   deductWeakestLinkLife,
+  getTiedHighestVotedPlayerIds,
+  nextFinalRevealQuestion,
+  revealWeakestLinkTieBreaker,
   setWeakestLinkAnswerRevealed,
   setWeakestLinkShowQuestionOnCrowd,
+  setWeakestLinkTieBreakerGuess,
   skipWeakestLinkQuestion,
+  startFinalPlayer1,
+  startFinalPlayer2,
   startNextWeakestLinkRound,
+  startWeakestLinkFinal,
+  startWeakestLinkTieBreaker,
   startWeakestLinkVoting
 } from '../../engine/weakest-link-engine';
 import { useSessionStore } from '../../store/use-session-store';
@@ -41,6 +56,37 @@ export const WeakestLinkModerator: React.FC<Props> = ({ session }) => {
     const onKeyDown = (e: KeyboardEvent): void => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
+      if (session.phase === 'FINAL' && session.final) {
+        if (
+          session.final.stage !== 'PLAYER_1' &&
+          session.final.stage !== 'PLAYER_2'
+        ) {
+          return;
+        }
+
+        if (e.key === 'r' || e.key === 'R') {
+          e.preventDefault();
+          updateSession(
+            (prev) =>
+              prev.mode === 'weakest_link'
+                ? answerFinalQuestion(prev, true)
+                : prev,
+            { sfx: 'correct' }
+          );
+        } else if (e.key === 'f' || e.key === 'F') {
+          e.preventDefault();
+          updateSession(
+            (prev) =>
+              prev.mode === 'weakest_link'
+                ? answerFinalQuestion(prev, false)
+                : prev,
+            { sfx: 'wrong' }
+          );
+        }
+        return;
+      }
+
       if (session.phase !== 'QUESTIONING') return;
 
       if (e.key === 'r' || e.key === 'R') {
@@ -75,7 +121,7 @@ export const WeakestLinkModerator: React.FC<Props> = ({ session }) => {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [session.phase, updateSession]);
+  }, [session.phase, session.final?.stage, updateSession]);
 
   const survivors = session.players.filter((p) => !p.eliminated && p.lives > 0);
   const activePlayer = session.players.find((p) => p.id === session.activePlayerId);
@@ -84,12 +130,246 @@ export const WeakestLinkModerator: React.FC<Props> = ({ session }) => {
     ? (session.mediaMap[currentQ.promptMediaId] ?? null)
     : null;
 
+  const targetQuestionsPerPlayer =
+    session.questionsPerRoundPerPlayer ??
+    session.data.settings?.questionsPerRoundPerPlayer ??
+    3;
+  const activeStat = activePlayer
+    ? (session.roundStats[activePlayer.id] ?? { correct: 0, wrong: 0, votes: 0 })
+    : null;
+  const activeAnswered = activeStat ? activeStat.correct + activeStat.wrong : 0;
+  const activeQuestionNumber = Math.min(
+    targetQuestionsPerPlayer,
+    activeAnswered + 1
+  );
+  const totalRequiredInRound = survivors.length * targetQuestionsPerPlayer;
+  const totalAnsweredInRound = survivors.reduce(
+    (sum, p) =>
+      sum +
+      (session.roundStats[p.id]?.correct ?? 0) +
+      (session.roundStats[p.id]?.wrong ?? 0),
+    0
+  );
+
+  if (session.phase === 'TIE_BREAKER' && session.tieBreaker) {
+    const tb = session.tieBreaker;
+    const tiedPlayers = tb.tiedPlayerIds
+      .map((id) => session.players.find((p) => p.id === id))
+      .filter((p): p is SessionPlayer => Boolean(p));
+
+    return (
+      <div className="mx-auto max-w-4xl space-y-6">
+        {/* Banner */}
+        <div className="rounded-2xl border-2 border-amber-500/40 bg-amber-950/20 p-5 text-center">
+          <span className="inline-block rounded-lg bg-amber-500/20 px-3 py-1 text-xs font-black uppercase tracking-wider text-amber-300">
+            ⚔️ Stichfrage bei Stimmengleichstand • Schätzfrage
+          </span>
+          <h2 className="mt-2 text-2xl font-black text-white">
+            {tb.question.promptText}
+          </h2>
+          <div className="mt-2 inline-flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-950/40 px-3 py-1 text-xs font-bold text-emerald-300">
+            <span>🔒 Richtiger Wert (nur Moderator):</span>
+            <span className="text-sm font-black text-white">
+              {tb.question.correctNumericValue} {tb.question.unit}
+            </span>
+          </div>
+          <div className="mt-3 flex justify-center gap-3">
+            <button
+              type="button"
+              onClick={() =>
+                updateSession(
+                  (prev) =>
+                    prev.mode === 'weakest_link'
+                      ? cycleWeakestLinkTieBreakerQuestion(prev)
+                      : prev,
+                  { recordUndo: false }
+                )
+              }
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-bold text-slate-200 hover:bg-slate-700"
+            >
+              <RefreshCw className="h-3.5 w-3.5 text-amber-400" />
+              Andere Schätzfrage ziehen
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                updateSession(
+                  (prev) =>
+                    prev.mode === 'weakest_link'
+                      ? cancelWeakestLinkTieBreaker(prev)
+                      : prev,
+                  { recordUndo: false }
+                )
+              }
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-400 hover:text-white"
+            >
+              Abbrechen / Zurück zur Abstimmung
+            </button>
+          </div>
+        </div>
+
+        {/* Player Guess Input Cards */}
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          {tiedPlayers.map((p) => {
+            const currentGuess = tb.guesses[p.id];
+            const isWinner = tb.revealed && tb.winnerPlayerId === p.id;
+            const isLoser = tb.revealed && tb.loserPlayerId === p.id;
+            const diff =
+              tb.revealed && currentGuess !== null && !isNaN(currentGuess)
+                ? Math.abs(currentGuess - tb.question.correctNumericValue)
+                : null;
+
+            return (
+              <div
+                key={p.id}
+                className={`flex flex-col justify-between rounded-2xl border-2 p-5 transition ${
+                  isWinner
+                    ? 'border-emerald-500 bg-emerald-950/25 ring-2 ring-emerald-500/30'
+                    : isLoser
+                      ? 'border-rose-500 bg-rose-950/25 ring-2 ring-rose-500/30'
+                      : 'border-slate-800 bg-slate-900/90'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    <span className="text-3xl">{p.avatar}</span>
+                    <div>
+                      <h3 className="text-lg font-black text-white">{p.name}</h3>
+                      <p className="text-xs text-rose-400">
+                        {'❤️'.repeat(p.lives)} ({p.lives} Leben)
+                      </p>
+                    </div>
+                  </div>
+                  {isWinner && (
+                    <span className="inline-flex items-center gap-1 rounded-xl bg-emerald-500/20 px-3 py-1 text-xs font-black text-emerald-300">
+                      🏆 Näher dran (Gewinner)
+                    </span>
+                  )}
+                  {isLoser && (
+                    <span className="inline-flex items-center gap-1 rounded-xl bg-rose-500/20 px-3 py-1 text-xs font-black text-rose-300">
+                      ❌ Weiter weg (Verliert)
+                    </span>
+                  )}
+                </div>
+
+                <div className="mt-4 space-y-2">
+                  <label className="block text-xs font-bold text-slate-400">
+                    Schätzung für {p.name} ({tb.question.unit || 'Zahl'}):
+                  </label>
+                  <input
+                    type="number"
+                    value={currentGuess ?? ''}
+                    disabled={tb.revealed}
+                    onChange={(e) => {
+                      const val =
+                        e.target.value === '' ? null : Number(e.target.value);
+                      updateSession(
+                        (prev) =>
+                          prev.mode === 'weakest_link'
+                            ? setWeakestLinkTieBreakerGuess(prev, p.id, val)
+                            : prev,
+                        { recordUndo: false }
+                      );
+                    }}
+                    placeholder={`Tipp in ${tb.question.unit || 'Zahl'} eingeben...`}
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-base font-black text-white"
+                  />
+                  {diff !== null && (
+                    <p className="text-xs font-bold text-slate-300">
+                      Differenz zum wahren Wert ({tb.question.correctNumericValue}{' '}
+                      {tb.question.unit}):{' '}
+                      <span className="font-mono text-sm font-black text-amber-300">
+                        {diff} {tb.question.unit}
+                      </span>
+                    </p>
+                  )}
+                </div>
+
+                {isLoser && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const willEliminate = p.lives <= 1;
+                      updateSession(
+                        (prev) =>
+                          prev.mode === 'weakest_link'
+                            ? deductWeakestLinkLife(prev, p.id)
+                            : prev,
+                        { sfx: willEliminate ? 'lifeLost' : 'wrong' }
+                      );
+                    }}
+                    className="mt-4 inline-flex items-center justify-center gap-2 rounded-xl bg-rose-600 py-3 text-xs font-black text-white hover:bg-rose-500"
+                  >
+                    <HeartCrack className="h-4 w-4" />
+                    1 Leben bei {p.name} abziehen (-1 ❤️)
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Action Button: Reveal or Re-tie */}
+        {!tb.revealed ? (
+          <button
+            type="button"
+            onClick={() =>
+              updateSession(
+                (prev) =>
+                  prev.mode === 'weakest_link'
+                    ? revealWeakestLinkTieBreaker(prev)
+                    : prev,
+                { sfx: 'reveal' }
+              )
+            }
+            className="flex w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 py-4 text-base font-black text-white shadow-xl shadow-emerald-600/25 hover:bg-emerald-500"
+          >
+            <Eye className="h-5 w-5" />
+            Schätzungen auflösen &amp; Gewinner ermitteln!
+          </button>
+        ) : tb.loserPlayerId === null && tb.winnerPlayerId === null ? (
+          <div className="space-y-2 rounded-2xl border border-amber-500/50 bg-amber-950/30 p-4 text-center">
+            <p className="text-sm font-black text-amber-200">
+              ⚖️ Exakter Gleichstand bei den Schätzungen! Beide lagen gleich nah
+              am Wert.
+            </p>
+            <button
+              type="button"
+              onClick={() =>
+                updateSession(
+                  (prev) =>
+                    prev.mode === 'weakest_link'
+                      ? cycleWeakestLinkTieBreakerQuestion(prev)
+                      : prev,
+                  { sfx: 'reveal' }
+                )
+              }
+              className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-5 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400"
+            >
+              <RefreshCw className="h-4 w-4" />
+              Neue Schätzfrage für Stichwahl ziehen
+            </button>
+          </div>
+        ) : null}
+      </div>
+    );
+  }
+
   if (session.phase === 'VOTING') {
     const sortedSurvivors = [...survivors].sort((a, b) => {
       const wa = session.roundStats[a.id]?.wrong ?? 0;
       const wb = session.roundStats[b.id]?.wrong ?? 0;
       return wb - wa;
     });
+
+    const tiedPlayerIds = getTiedHighestVotedPlayerIds(
+      session.players,
+      session.roundStats
+    );
+    const maxVotes = Math.max(
+      ...survivors.map((p) => session.roundStats[p.id]?.votes ?? 0)
+    );
+    const hasTie = tiedPlayerIds.length >= 2 && maxVotes > 0;
 
     return (
       <div className="mx-auto max-w-4xl space-y-5">
@@ -101,9 +381,65 @@ export const WeakestLinkModerator: React.FC<Props> = ({ session }) => {
             Wer hatte die schlechtesten Antworten?
           </h2>
           <p className="mt-1 text-xs text-slate-400">
-            Optional Stimmen mitzählen oder direkt beim gewählten Spieler ein Leben abziehen:
+            Optional Stimmen mitzählen oder direkt beim gewählten Spieler ein
+            Leben abziehen:
           </p>
         </div>
+
+        {hasTie ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-amber-500/50 bg-amber-950/30 p-4 shadow-lg">
+            <div className="flex items-center gap-3">
+              <span className="text-2xl">⚖️</span>
+              <div>
+                <p className="text-sm font-black text-amber-200">
+                  Stimmengleichstand! ({maxVotes} Stimmen)
+                </p>
+                <p className="text-xs text-amber-300/80">
+                  {tiedPlayerIds
+                    .map((id) => session.players.find((p) => p.id === id)?.name)
+                    .filter(Boolean)
+                    .join(' und ')}{' '}
+                  haben gleich viele Höchststimmen.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                updateSession(
+                  (prev) =>
+                    prev.mode === 'weakest_link'
+                      ? startWeakestLinkTieBreaker(prev, tiedPlayerIds)
+                      : prev,
+                  { sfx: 'reveal' }
+                )
+              }
+              className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-5 py-2.5 text-xs font-black text-slate-950 shadow-lg shadow-amber-500/25 hover:bg-amber-400"
+            >
+              <Swords className="h-4 w-4" />
+              Stichfrage (Schätzfrage) starten!
+            </button>
+          </div>
+        ) : (
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={() =>
+                updateSession(
+                  (prev) =>
+                    prev.mode === 'weakest_link'
+                      ? startWeakestLinkTieBreaker(prev)
+                      : prev,
+                  { sfx: 'reveal' }
+                )
+              }
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-bold text-slate-300 hover:bg-slate-700 hover:text-white"
+            >
+              <Swords className="h-4 w-4 text-amber-400" />
+              Manuelle Stichfrage starten
+            </button>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {sortedSurvivors.map((p) => {
@@ -229,11 +565,458 @@ export const WeakestLinkModerator: React.FC<Props> = ({ session }) => {
         >
           {remainingSurvivors.length <= 1
             ? '🏆 Sieger küren!'
-            : `Runde ${session.roundNumber + 1} starten`}
+            : remainingSurvivors.length === 2
+              ? '⚔️ 1-gegen-1 FINALE STARTEN!'
+              : `Runde ${session.roundNumber + 1} starten`}
           <ArrowRight className="h-4 w-4" />
         </button>
       </div>
     );
+  }
+
+  if (session.phase === 'FINAL' && session.final) {
+    const fn = session.final;
+    const p1 = session.players.find((p) => p.id === fn.player1Id);
+    const p2 = session.players.find((p) => p.id === fn.player2Id);
+    const currQ = fn.questions[fn.currentQuestionIndex] ?? null;
+    const qMedia = currQ?.promptMediaId
+      ? (session.mediaMap[currQ.promptMediaId] ?? null)
+      : null;
+
+    if (fn.stage === 'INTRO') {
+      return (
+        <div className="mx-auto max-w-4xl space-y-6">
+          <div className="rounded-3xl border-2 border-amber-500/50 bg-amber-950/20 p-8 text-center shadow-2xl">
+            <span className="inline-block rounded-xl bg-amber-500/20 px-4 py-1.5 text-xs font-black uppercase tracking-widest text-amber-300">
+              ⚔️ 1-gegen-1 FINALE SHOWDOWN
+            </span>
+            <h2 className="mt-3 text-3xl font-black text-white">
+              Das große Finale: {p1?.name} vs. {p2?.name}
+            </h2>
+            <p className="mt-2 text-sm text-slate-300">
+              Nur noch zwei Finalisten sind im Rennen um den Gesamtsieg!
+            </p>
+
+            <div className="mt-8 flex items-center justify-center gap-8">
+              <div className="flex flex-col items-center">
+                <span className="text-6xl">{p1?.avatar ?? '👤'}</span>
+                <span className="mt-2 text-xl font-black text-white">{p1?.name}</span>
+                <span className="text-xs text-rose-400">{'❤️'.repeat(p1?.lives ?? 1)}</span>
+              </div>
+              <span className="text-3xl font-black text-amber-400">VS</span>
+              <div className="flex flex-col items-center">
+                <span className="text-6xl">{p2?.avatar ?? '👤'}</span>
+                <span className="mt-2 text-xl font-black text-white">{p2?.name}</span>
+                <span className="text-xs text-rose-400">{'❤️'.repeat(p2?.lives ?? 1)}</span>
+              </div>
+            </div>
+
+            <div className="mt-8 rounded-2xl border border-slate-700 bg-slate-900/90 p-5 text-left text-sm text-slate-200 space-y-2">
+              <p className="font-bold text-amber-300">📋 Ablauf für den Moderator:</p>
+              <ul className="list-inside list-disc space-y-1 text-xs text-slate-300">
+                <li>
+                  <strong>{p2?.name}</strong> verlässt kurz den Raum (oder setzt lärmdämmende Kopfhörer auf).
+                </li>
+                <li>
+                  <strong>{p1?.name}</strong> beantwortet {fn.questions.length} Finalfragen hintereinander.
+                </li>
+                <li>
+                  Danach wechseln die beiden Spieler: <strong>{p1?.name}</strong> verlässt den Raum, <strong>{p2?.name}</strong> kommt zurück und bekommt dieselben {fn.questions.length} Fragen gestellt!
+                </li>
+                <li>
+                  Zum Schluss werden beide Ergebnisse <strong>Frage für Frage</strong> gemeinsam vor allen aufgedeckt.
+                </li>
+              </ul>
+            </div>
+
+            <button
+              type="button"
+              onClick={() =>
+                updateSession(
+                  (prev) =>
+                    prev.mode === 'weakest_link'
+                      ? startFinalPlayer1(prev)
+                      : prev,
+                  { sfx: 'reveal' }
+                )
+              }
+              className="mt-8 inline-flex items-center gap-2 rounded-2xl bg-emerald-600 px-8 py-4 text-base font-black text-white shadow-xl shadow-emerald-600/30 hover:bg-emerald-500"
+            >
+              <Play className="h-5 w-5" />
+              1. Durchgang starten: {p1?.name} antwortet!
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    if (fn.stage === 'PLAYER_1' || fn.stage === 'PLAYER_2') {
+      const activeFPlayer = fn.stage === 'PLAYER_1' ? p1 : p2;
+      const turnNumber = fn.stage === 'PLAYER_1' ? '1/2' : '2/2';
+      const playerAnswers =
+        fn.stage === 'PLAYER_1' ? fn.player1Answers : fn.player2Answers;
+
+      return (
+        <div className="mx-auto max-w-4xl space-y-6">
+          {/* Header */}
+          <div className="flex items-center justify-between rounded-2xl border border-slate-800 bg-slate-900/90 px-6 py-4">
+            <div className="flex items-center gap-3">
+              <span className="text-3xl">{activeFPlayer?.avatar ?? '👤'}</span>
+              <div>
+                <span className="text-xs font-black uppercase tracking-wider text-rose-400">
+                  Finale • Durchgang {turnNumber}
+                </span>
+                <h2 className="text-xl font-black text-white">
+                  {activeFPlayer?.name} antwortet
+                </h2>
+              </div>
+            </div>
+
+            <div className="text-right">
+              <span className="rounded-xl bg-indigo-500/20 px-3.5 py-1.5 text-sm font-black text-indigo-300">
+                Frage {fn.currentQuestionIndex + 1} von {fn.questions.length}
+              </span>
+            </div>
+          </div>
+
+          {/* Question card */}
+          {currQ && (
+            <div className="rounded-3xl border border-slate-800 bg-slate-900/95 p-6 space-y-5 shadow-xl">
+              <div className="space-y-3">
+                {currQ.category && (
+                  <span className="inline-block rounded-lg bg-slate-800 px-2.5 py-0.5 text-xs font-bold text-indigo-300">
+                    {currQ.category}
+                  </span>
+                )}
+                <p className="text-2xl font-extrabold leading-snug text-white">
+                  {currQ.promptText}
+                </p>
+                {qMedia && (
+                  <StageMediaView
+                    asset={qMedia}
+                    mutedByDefault={crowdOpen}
+                    autoPlay={false}
+                    maxHeightClass="max-h-44"
+                  />
+                )}
+              </div>
+
+              {/* Secret Answer */}
+              <div className="rounded-2xl border-2 border-emerald-500/40 bg-emerald-950/25 p-4">
+                <span className="text-xs font-bold uppercase tracking-wider text-emerald-400">
+                  🔒 Richtige Antwort (nur Moderator sichtbar)
+                </span>
+                <p className="mt-1 text-xl font-black text-emerald-100">
+                  {currQ.answerText}
+                </p>
+              </div>
+
+              {/* Judge Buttons */}
+              <div className="grid grid-cols-2 gap-4 pt-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateSession(
+                      (prev) =>
+                        prev.mode === 'weakest_link'
+                          ? answerFinalQuestion(prev, true)
+                          : prev,
+                      { sfx: 'correct' }
+                    )
+                  }
+                  className="flex items-center justify-center gap-2 rounded-2xl bg-emerald-600 py-4 text-base font-black text-white shadow-lg shadow-emerald-600/20 hover:bg-emerald-500"
+                >
+                  <Check className="h-5 w-5" />
+                  RICHTIG (Taste R)
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateSession(
+                      (prev) =>
+                        prev.mode === 'weakest_link'
+                          ? answerFinalQuestion(prev, false)
+                          : prev,
+                      { sfx: 'wrong' }
+                    )
+                  }
+                  className="flex items-center justify-center gap-2 rounded-2xl bg-rose-600 py-4 text-base font-black text-white shadow-lg shadow-rose-600/20 hover:bg-rose-500"
+                >
+                  <X className="h-5 w-5" />
+                  FALSCH (Taste F)
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Progress list */}
+          <div className="flex items-center justify-center gap-2">
+            {fn.questions.map((q, idx) => {
+              const answered = playerAnswers[q.id] !== undefined;
+              const isCorrect = playerAnswers[q.id] === true;
+              const isCurrent = idx === fn.currentQuestionIndex;
+
+              return (
+                <div
+                  key={q.id}
+                  className={`flex h-9 w-9 items-center justify-center rounded-xl text-xs font-black transition ${
+                    isCurrent
+                      ? 'border-2 border-indigo-400 bg-indigo-950/60 text-white'
+                      : answered
+                        ? isCorrect
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-rose-600 text-white'
+                        : 'border border-slate-800 bg-slate-900 text-slate-500'
+                  }`}
+                >
+                  {answered ? (isCorrect ? '✓' : '✗') : idx + 1}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      );
+    }
+
+    if (fn.stage === 'SWITCH') {
+      return (
+        <div className="mx-auto max-w-4xl space-y-6">
+          <div className="rounded-3xl border-2 border-sky-500/50 bg-sky-950/20 p-8 text-center shadow-2xl">
+            <span className="inline-block rounded-xl bg-sky-500/20 px-4 py-1.5 text-xs font-black uppercase tracking-widest text-sky-300">
+              🔄 SPIELERWECHSEL
+            </span>
+            <h2 className="mt-3 text-3xl font-black text-white">
+              {p1?.name} ist fertig! Nun kommt {p2?.name}!
+            </h2>
+            <p className="mt-2 text-sm text-slate-300">
+              Der erste Durchgang ist abgeschlossen. Jetzt wird getauscht!
+            </p>
+
+            <div className="mt-6 rounded-2xl border border-slate-700 bg-slate-900/90 p-5 text-left text-sm text-slate-200 space-y-2">
+              <p className="font-bold text-sky-300">📋 Nächste Schritte:</p>
+              <ul className="list-inside list-disc space-y-1 text-xs text-slate-300">
+                <li>
+                  <strong>{p1?.name}</strong> verlässt nun den Raum (oder setzt Kopfhörer auf).
+                </li>
+                <li>
+                  <strong>{p2?.name}</strong> betritt den Raum und setzt sich auf den Stuhl.
+                </li>
+                <li>
+                  <strong>{p2?.name}</strong> bekommt nun exakt dieselben {fn.questions.length} Fragen gestellt.
+                </li>
+              </ul>
+            </div>
+
+            <button
+              type="button"
+              onClick={() =>
+                updateSession(
+                  (prev) =>
+                    prev.mode === 'weakest_link'
+                      ? startFinalPlayer2(prev)
+                      : prev,
+                  { sfx: 'reveal' }
+                )
+              }
+              className="mt-8 inline-flex items-center gap-2 rounded-2xl bg-sky-600 px-8 py-4 text-base font-black text-white shadow-xl shadow-sky-600/30 hover:bg-sky-500"
+            >
+              <Play className="h-5 w-5" />
+              2. Durchgang starten: {p2?.name} antwortet!
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    if (fn.stage === 'REVEAL') {
+      const revealedCount = fn.revealIndex + 1;
+      const allRevealed = fn.revealIndex >= fn.questions.length - 1;
+
+      const p1RevealedCorrect = fn.questions
+        .slice(0, revealedCount)
+        .filter((q) => fn.player1Answers[q.id]).length;
+      const p2RevealedCorrect = fn.questions
+        .slice(0, revealedCount)
+        .filter((q) => fn.player2Answers[q.id]).length;
+
+      const winner = session.players.find((p) => p.id === fn.winnerPlayerId);
+
+      return (
+        <div className="mx-auto max-w-4xl space-y-6">
+          {/* Header & Score comparison */}
+          <div className="rounded-3xl border-2 border-indigo-500/40 bg-indigo-950/20 p-6 text-center shadow-2xl">
+            <span className="inline-block rounded-xl bg-indigo-500/20 px-4 py-1.5 text-xs font-black uppercase tracking-widest text-indigo-300">
+              🏆 FINALE: FRAGE-FÜR-FRAGE ENTSCHEIDUNG
+            </span>
+            <h2 className="mt-2 text-2xl font-black text-white">
+              Beide Spieler sind wieder im Raum!
+            </h2>
+            <p className="mt-1 text-xs text-slate-400">
+              Löse die Fragen nacheinander auf, um die Spannung zu maximieren:
+            </p>
+
+            <div className="mt-6 grid grid-cols-2 gap-4">
+              <div
+                className={`rounded-2xl border-2 p-4 transition ${
+                  allRevealed && fn.winnerPlayerId === p1?.id
+                    ? 'border-emerald-400 bg-emerald-950/40 ring-2 ring-emerald-400/40'
+                    : 'border-slate-800 bg-slate-900/80'
+                }`}
+              >
+                <div className="text-4xl">{p1?.avatar ?? '👤'}</div>
+                <h3 className="mt-2 text-lg font-black text-white">{p1?.name}</h3>
+                <p className="text-3xl font-black text-emerald-400">
+                  {p1RevealedCorrect}{' '}
+                  <span className="text-base font-bold text-slate-400">
+                    / {fn.questions.length}
+                  </span>
+                </p>
+                {allRevealed && fn.winnerPlayerId === p1?.id && (
+                  <span className="mt-2 inline-block rounded-lg bg-emerald-500/20 px-3 py-1 text-xs font-black text-emerald-300">
+                    👑 GEWINNER!
+                  </span>
+                )}
+              </div>
+
+              <div
+                className={`rounded-2xl border-2 p-4 transition ${
+                  allRevealed && fn.winnerPlayerId === p2?.id
+                    ? 'border-emerald-400 bg-emerald-950/40 ring-2 ring-emerald-400/40'
+                    : 'border-slate-800 bg-slate-900/80'
+                }`}
+              >
+                <div className="text-4xl">{p2?.avatar ?? '👤'}</div>
+                <h3 className="mt-2 text-lg font-black text-white">{p2?.name}</h3>
+                <p className="text-3xl font-black text-emerald-400">
+                  {p2RevealedCorrect}{' '}
+                  <span className="text-base font-bold text-slate-400">
+                    / {fn.questions.length}
+                  </span>
+                </p>
+                {allRevealed && fn.winnerPlayerId === p2?.id && (
+                  <span className="mt-2 inline-block rounded-lg bg-emerald-500/20 px-3 py-1 text-xs font-black text-emerald-300">
+                    👑 GEWINNER!
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Reveal Next Question Button */}
+          {!allRevealed ? (
+            <button
+              type="button"
+              onClick={() =>
+                updateSession(
+                  (prev) =>
+                    prev.mode === 'weakest_link'
+                      ? nextFinalRevealQuestion(prev)
+                      : prev,
+                  { sfx: 'reveal' }
+                )
+              }
+              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-indigo-600 py-4 text-base font-black text-white shadow-xl shadow-indigo-600/25 hover:bg-indigo-500"
+            >
+              <Eye className="h-5 w-5" />
+              Nächste Frage auflösen (Frage {fn.revealIndex + 2} von {fn.questions.length})
+            </button>
+          ) : winner ? (
+            <div className="rounded-2xl border-2 border-emerald-500/60 bg-emerald-950/40 p-5 text-center shadow-xl">
+              <span className="text-4xl">👑</span>
+              <h3 className="mt-1 text-2xl font-black text-white">
+                {winner.name} GEWINNT DAS MATCH!
+              </h3>
+              <p className="mt-1 text-xs text-emerald-300">
+                Herzlichen Glückwunsch! Alle Fragen wurden erfolgreich ausgewertet.
+              </p>
+            </div>
+          ) : (
+            <div className="rounded-2xl border-2 border-amber-500/60 bg-amber-950/40 p-5 text-center shadow-xl space-y-3">
+              <span className="text-4xl">⚖️</span>
+              <h3 className="mt-1 text-2xl font-black text-white">
+                Unentschieden im Finale! ({p1RevealedCorrect} zu {p2RevealedCorrect})
+              </h3>
+              <p className="mt-1 text-xs text-amber-200">
+                Beide Finalisten haben die gleiche Punktzahl erreicht.
+              </p>
+              <button
+                type="button"
+                onClick={() =>
+                  updateSession(
+                    (prev) =>
+                      prev.mode === 'weakest_link'
+                        ? startWeakestLinkTieBreaker(prev, [fn.player1Id, fn.player2Id])
+                        : prev,
+                    { sfx: 'reveal' }
+                  )
+                }
+                className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-6 py-3 text-sm font-black text-slate-950 shadow-lg shadow-amber-500/25 hover:bg-amber-400"
+              >
+                <Swords className="h-4 w-4" />
+                Stichfrage (Schätzfrage) starten!
+              </button>
+            </div>
+          )}
+
+          {/* List of revealed questions */}
+          <div className="space-y-3">
+            {fn.questions.slice(0, revealedCount).map((q, idx) => {
+              const p1Ans = fn.player1Answers[q.id];
+              const p2Ans = fn.player2Answers[q.id];
+
+              return (
+                <div
+                  key={q.id}
+                  className="rounded-2xl border border-slate-800 bg-slate-900/90 p-4 space-y-3"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="rounded-lg bg-slate-800 px-2 py-0.5 text-xs font-bold text-slate-300">
+                      Frage {idx + 1}
+                    </span>
+                    {q.category && (
+                      <span className="text-xs font-semibold text-indigo-300">
+                        {q.category}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-base font-extrabold text-white">
+                    {q.promptText}
+                  </p>
+                  <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/20 px-3 py-1.5 text-xs font-bold text-emerald-300">
+                    Antwort: {q.answerText}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3 pt-1">
+                    <div
+                      className={`flex items-center justify-between rounded-xl px-3 py-2 text-xs font-bold ${
+                        p1Ans
+                          ? 'bg-emerald-950/60 text-emerald-300 border border-emerald-500/40'
+                          : 'bg-rose-950/60 text-rose-300 border border-rose-500/40'
+                      }`}
+                    >
+                      <span>{p1?.name}</span>
+                      <span>{p1Ans ? '✓ Richtig' : '✗ Falsch'}</span>
+                    </div>
+
+                    <div
+                      className={`flex items-center justify-between rounded-xl px-3 py-2 text-xs font-bold ${
+                        p2Ans
+                          ? 'bg-emerald-950/60 text-emerald-300 border border-emerald-500/40'
+                          : 'bg-rose-950/60 text-rose-300 border border-rose-500/40'
+                      }`}
+                    >
+                      <span>{p2?.name}</span>
+                      <span>{p2Ans ? '✓ Richtig' : '✗ Falsch'}</span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      );
+    }
   }
 
   // QUESTIONING phase
@@ -245,9 +1028,12 @@ export const WeakestLinkModerator: React.FC<Props> = ({ session }) => {
           <span className="rounded-lg bg-rose-500/20 px-3 py-1 text-xs font-extrabold uppercase text-rose-300">
             Runde {session.roundNumber}
           </span>
-          <span className="text-xs text-slate-400">
-            Frage {(session.questionCursor % Math.max(1, session.orderedQuestions.length)) + 1}{' '}
-            / {session.orderedQuestions.length}
+          <span className="text-xs font-bold text-slate-300">
+            Frage {Math.min(totalRequiredInRound, totalAnsweredInRound + 1)} von{' '}
+            {totalRequiredInRound}{' '}
+            <span className="text-slate-400">
+              ({targetQuestionsPerPlayer} pro Spieler)
+            </span>
           </span>
         </div>
 
@@ -344,7 +1130,7 @@ export const WeakestLinkModerator: React.FC<Props> = ({ session }) => {
               </span>
               <div>
                 <p className="text-xs font-bold uppercase tracking-wider text-rose-400">
-                  Jetzt an der Reihe
+                  Frage {activeQuestionNumber} von {targetQuestionsPerPlayer}
                 </p>
                 <h2 className="text-xl font-black text-white">
                   {activePlayer.name}
@@ -494,10 +1280,17 @@ export const WeakestLinkModerator: React.FC<Props> = ({ session }) => {
                 </span>
               </div>
               <p className="mt-1 truncate text-sm font-bold text-white">{p.name}</p>
-              <p className="mt-0.5 text-xs text-slate-400">
-                ❌ <strong className="text-rose-400">{st.wrong}</strong> • ✓{' '}
-                <strong className="text-emerald-400">{st.correct}</strong>
-              </p>
+              <div className="mt-0.5 flex items-center justify-between text-xs text-slate-400">
+                <span>
+                  ❌ <strong className="text-rose-400">{st.wrong}</strong> • ✓{' '}
+                  <strong className="text-emerald-400">{st.correct}</strong>
+                </span>
+                {!p.eliminated && (
+                  <span className="font-semibold text-rose-300">
+                    {st.correct + st.wrong}/{targetQuestionsPerPlayer}
+                  </span>
+                )}
+              </div>
             </div>
           );
         })}

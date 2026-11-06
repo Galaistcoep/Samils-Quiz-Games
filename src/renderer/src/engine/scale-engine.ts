@@ -22,11 +22,16 @@ export function createScaleSession(
   data: ScaleQuizData,
   mediaMap: Record<string, MediaAssetRef>,
   roster: Array<{ id: string; name: string; color: string; avatar: string }>,
-  startingLivesOverride?: number
+  startingLivesOverride?: number,
+  timerSecondsOverride?: number | null
 ): ScaleSessionState {
   const livesPerRound =
     startingLivesOverride ?? data.settings?.defaultLives ?? 3;
   const showPlacedValues = data.settings?.showPlacedValues ?? true;
+  const timerSecs =
+    timerSecondsOverride !== undefined
+      ? timerSecondsOverride
+      : (data.settings?.turnTimerSeconds ?? 30);
 
   const players: SessionPlayer[] = roster.map((p) => ({
     ...p,
@@ -55,6 +60,9 @@ export function createScaleSession(
     turnsTakenInCycle: 0,
     eliminationCycleByPlayerId: {},
     lastRoundResults: null,
+    timer: timerSecs
+      ? { remainingSeconds: timerSecs, totalSeconds: timerSecs, running: false }
+      : null,
     placedItems: anchor ? [anchor] : [],
     remainingItems: remaining,
     currentItem,
@@ -311,6 +319,14 @@ export function advanceScaleTurn(state: ScaleSessionState): ScaleSessionState {
       state.activePlayerIndex
     );
 
+    const resetTimer = state.timer
+      ? {
+          remainingSeconds: state.timer.totalSeconds,
+          totalSeconds: state.timer.totalSeconds,
+          running: false
+        }
+      : null;
+
     return {
       ...state,
       placedItems: updatedPlaced,
@@ -319,6 +335,7 @@ export function advanceScaleTurn(state: ScaleSessionState): ScaleSessionState {
       candidateSlotIndex: null,
       lastPlacementCorrect: null,
       activePlayerIndex: nextIndex,
+      timer: resetTimer,
       turnCycle: wrappedCycle ? state.turnCycle + 1 : state.turnCycle,
       turnsTakenInCycle: wrappedCycle ? 0 : state.turnsTakenInCycle + 1,
       phase: 'PLACING'
@@ -353,7 +370,89 @@ export function advanceScaleTurn(state: ScaleSessionState): ScaleSessionState {
     candidateSlotIndex: null,
     lastPlacementCorrect: null,
     lastRoundResults: awards,
+    timer: null,
     phase: hasMoreRounds ? 'ROUND_SUMMARY' : 'FINISHED'
+  };
+}
+
+export function passScaleTurnTimeout(
+  state: ScaleSessionState
+): ScaleSessionState {
+  if (state.phase === 'ROUND_SUMMARY' || state.phase === 'FINISHED') return state;
+
+  const activePlayer = state.players[state.activePlayerIndex];
+  if (!activePlayer) return state;
+
+  const eliminationCycleByPlayerId = { ...state.eliminationCycleByPlayerId };
+  const players = state.players.map((p, idx) => {
+    if (idx !== state.activePlayerIndex) return p;
+    const nextLives = Math.max(0, p.lives - 1);
+    const eliminated = nextLives === 0;
+    if (eliminated && !p.eliminated) {
+      eliminationCycleByPlayerId[p.id] = state.turnCycle;
+    }
+    return {
+      ...p,
+      lives: nextLives,
+      eliminated
+    };
+  });
+
+  const aliveCount = players.filter((p) => !p.eliminated && p.lives > 0).length;
+
+  if (aliveCount === 0) {
+    // Everyone eliminated! Finish the round and auto-place all remaining items
+    let finalPlaced = state.placedItems;
+    for (const unplaced of state.remainingItems) {
+      finalPlaced = insertItemSorted(finalPlaced, unplaced, null);
+    }
+    const awards = computeScaleRoundAwards(players, eliminationCycleByPlayerId);
+    const awardMap = new Map(awards.map((a) => [a.playerId, a.pointsAwarded]));
+    const updatedPlayers = players.map((p) => ({
+      ...p,
+      score: p.score + (awardMap.get(p.id) ?? 0)
+    }));
+    const hasMoreRounds = state.roundIndex + 1 < state.data.rounds.length;
+    return {
+      ...state,
+      players: updatedPlayers,
+      eliminationCycleByPlayerId,
+      placedItems: finalPlaced,
+      remainingItems: [],
+      currentItem: null,
+      candidateSlotIndex: null,
+      lastPlacementCorrect: null,
+      lastRoundResults: awards,
+      timer: null,
+      phase: hasMoreRounds ? 'ROUND_SUMMARY' : 'FINISHED'
+    };
+  }
+
+  // Next alive player's turn
+  const { nextIndex, wrappedCycle } = findNextAlivePlayerIndex(
+    players,
+    state.activePlayerIndex
+  );
+
+  const resetTimer = state.timer
+    ? {
+        remainingSeconds: state.timer.totalSeconds,
+        totalSeconds: state.timer.totalSeconds,
+        running: false
+      }
+    : null;
+
+  return {
+    ...state,
+    players,
+    eliminationCycleByPlayerId,
+    activePlayerIndex: nextIndex,
+    candidateSlotIndex: null,
+    lastPlacementCorrect: null,
+    timer: resetTimer,
+    turnCycle: wrappedCycle ? state.turnCycle + 1 : state.turnCycle,
+    turnsTakenInCycle: wrappedCycle ? 0 : state.turnsTakenInCycle + 1,
+    phase: 'PLACING'
   };
 }
 
@@ -375,6 +474,14 @@ export function startNextScaleRound(state: ScaleSessionState): ScaleSessionState
     eliminated: false
   }));
 
+  const resetTimer = state.timer
+    ? {
+        remainingSeconds: state.timer.totalSeconds,
+        totalSeconds: state.timer.totalSeconds,
+        running: false
+      }
+    : null;
+
   return {
     ...state,
     players: resetPlayers,
@@ -384,6 +491,7 @@ export function startNextScaleRound(state: ScaleSessionState): ScaleSessionState
     turnsTakenInCycle: 0,
     eliminationCycleByPlayerId: {},
     lastRoundResults: null,
+    timer: resetTimer,
     placedItems: anchor ? [anchor] : [],
     remainingItems: remaining,
     currentItem,

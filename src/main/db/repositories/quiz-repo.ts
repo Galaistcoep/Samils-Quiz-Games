@@ -460,7 +460,7 @@ export class QuizRepository {
         author: 'Samil',
         config: {
           mode: 'scale',
-          settings: { defaultLives: 3, showPlacedValues: true },
+          settings: { defaultLives: 3, showPlacedValues: true, turnTimerSeconds: 30 },
           rounds: [
             {
               id: randomUUID(),
@@ -506,7 +506,8 @@ export class QuizRepository {
           settings: {
             defaultLives: 3,
             roundDurationSeconds: 90,
-            shuffleQuestions: false
+            shuffleQuestions: false,
+            questionsPerRoundPerPlayer: 3
           },
           questions: [
             { id: randomUUID(), category: 'Fangfrage', promptText: 'Welcher Monat hat 28 Tage?', answerText: 'Alle 12 Monate!' },
@@ -521,7 +522,8 @@ export class QuizRepository {
             { id: randomUUID(), category: 'Fangfrage', promptText: 'Was ist schwerer: 1 kg Federn oder 1 kg Stahl?', answerText: 'Beide sind gleich schwer (1 kg)' },
             { id: randomUUID(), category: 'Kultur', promptText: 'Wer malte die „Mona Lisa“?', answerText: 'Leonardo da Vinci' },
             { id: randomUUID(), category: 'Natur', promptText: 'Welches Gas atmen Pflanzen bei der Fotosynthese primär ein?', answerText: 'Kohlenstoffdioxid (CO₂)' }
-          ]
+          ],
+          tieBreakers: []
         }
       }
     ];

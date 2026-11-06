@@ -5,6 +5,7 @@ import {
   computeScaleRoundAwards,
   createScaleSession,
   isValidScaleSlot,
+  passScaleTurnTimeout,
   revealScalePlacement,
   selectScaleCandidateSlot,
   selectScalePoolItem,
@@ -14,7 +15,7 @@ import type { ScaleQuizData } from '../src/shared/schema';
 
 const sampleScale: ScaleQuizData = {
   mode: 'scale',
-  settings: { defaultLives: 1, showPlacedValues: true },
+  settings: { defaultLives: 1, showPlacedValues: true, turnTimerSeconds: 30 },
   rounds: [
     {
       id: 'r1',
@@ -161,6 +162,77 @@ describe('Höher oder Tiefer (Einordnen) Scale Engine', () => {
     expect(awards.find((a) => a.playerId === 'p2')?.pointsAwarded).toBe(1);
     expect(awards.find((a) => a.playerId === 'p3')?.pointsAwarded).toBe(2);
     expect(awards.find((a) => a.playerId === 'p4')?.pointsAwarded).toBe(4);
+  });
+
+  it('handles manual turn timer and timeout pass without leaking any secret scale values', () => {
+    let state = createScaleSession(
+      's-timer',
+      'Scale Timer Test',
+      sampleScale,
+      {},
+      [
+        { id: 'p1', name: 'Alice', color: '#38bdf8', avatar: '🦊' },
+        { id: 'p2', name: 'Bob', color: '#f472b6', avatar: '🐼' }
+      ],
+      2, // 2 lives each
+      45 // override timer: 45s
+    );
+
+    // Initial timer is set to 45s and NOT running automatically
+    expect(state.timer).toEqual({
+      remainingSeconds: 45,
+      totalSeconds: 45,
+      running: false
+    });
+
+    const pub = toPublicGameState(state);
+    if (pub.mode === 'scale') {
+      expect(pub.timer).toEqual({
+        remainingSeconds: 45,
+        totalSeconds: 45,
+        running: false
+      });
+    }
+
+    // Alice takes too long; moderator triggers timeout ("Keine Antwort")
+    state = passScaleTurnTimeout(state);
+
+    // Alice lost 1 life (2 -> 1)
+    expect(state.players[0].lives).toBe(1);
+    expect(state.players[0].eliminated).toBe(false);
+
+    // No items were placed on the scale!
+    expect(state.placedItems.map((i) => i.id)).toEqual(['anchor']);
+    expect(state.remainingItems).toHaveLength(3);
+
+    // Turn advanced to Bob, timer reset to idle 45s
+    expect(state.activePlayerIndex).toBe(1);
+    expect(state.timer?.remainingSeconds).toBe(45);
+    expect(state.timer?.running).toBe(false);
+
+    // Check public projection: no secret values exposed
+    const pubAfterTimeout = toPublicGameState(state);
+    if (pubAfterTimeout.mode === 'scale') {
+      expect(pubAfterTimeout.placedItems).toHaveLength(1);
+      expect(pubAfterTimeout.activePlayerId).toBe('p2');
+    }
+
+    // Bob also fails (2 times)
+    state = passScaleTurnTimeout(state); // Bob lives: 2 -> 1, turn to Alice
+    expect(state.players[1].lives).toBe(1);
+    expect(state.activePlayerIndex).toBe(0);
+
+    state = passScaleTurnTimeout(state); // Alice lives: 1 -> 0 (eliminated in cycle 2)
+    expect(state.players[0].eliminated).toBe(true);
+    expect(state.activePlayerIndex).toBe(1); // turn to Bob
+
+    state = passScaleTurnTimeout(state); // Bob lives: 1 -> 0 (eliminated in cycle 2)
+    expect(state.players[1].eliminated).toBe(true);
+
+    // Both eliminated in the same cycle (cycle 2) as last ones -> both win round and get N = 2 points
+    expect(state.phase).toBe('FINISHED');
+    expect(state.players[0].score).toBe(2);
+    expect(state.players[1].score).toBe(2);
   });
 });
 

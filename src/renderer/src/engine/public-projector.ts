@@ -135,6 +135,7 @@ export function toPublicGameState(session: FullGameSession): PublicGameState {
       candidateSlotIndex: session.candidateSlotIndex,
       lastPlacementCorrect: session.lastPlacementCorrect,
       lastRoundResults: session.lastRoundResults,
+      timer: session.timer,
       phase: session.phase
     };
 
@@ -156,10 +157,107 @@ export function toPublicGameState(session: FullGameSession): PublicGameState {
     players: session.players,
     activePlayerId: session.activePlayerId,
     roundNumber: session.roundNumber,
+    questionsPerRoundPerPlayer:
+      session.questionsPerRoundPerPlayer ??
+      session.data.settings?.questionsPerRoundPerPlayer ??
+      3,
     phase: session.phase,
     timer: session.timer,
     roundStats: session.roundStats,
     lastLifeLostPlayerId: session.lastLifeLostPlayerId,
+    tieBreaker: session.tieBreaker
+      ? {
+          tiedPlayerIds: session.tieBreaker.tiedPlayerIds,
+          promptText: session.tieBreaker.question.promptText,
+          unit: session.tieBreaker.question.unit,
+          revealed: session.tieBreaker.revealed,
+          correctNumericValue: session.tieBreaker.revealed
+            ? session.tieBreaker.question.correctNumericValue
+            : null,
+          guesses: Object.fromEntries(
+            session.tieBreaker.tiedPlayerIds.map((pid) => {
+              const g = session.tieBreaker?.guesses[pid] ?? null;
+              const isRev = session.tieBreaker?.revealed ?? false;
+              const diff =
+                isRev && g !== null && !isNaN(g)
+                  ? Math.abs(g - session.tieBreaker!.question.correctNumericValue)
+                  : null;
+              return [
+                pid,
+                {
+                  guess: g,
+                  diff,
+                  isWinner: isRev && session.tieBreaker?.winnerPlayerId === pid,
+                  isLoser: isRev && session.tieBreaker?.loserPlayerId === pid
+                }
+              ];
+            })
+          ),
+          winnerPlayerId: session.tieBreaker.winnerPlayerId,
+          loserPlayerId: session.tieBreaker.loserPlayerId
+        }
+      : null,
+    final: session.final
+      ? (() => {
+          const fn = session.final;
+          const currQ = fn.questions[fn.currentQuestionIndex];
+          const isPlayerTurn =
+            fn.stage === 'PLAYER_1' || fn.stage === 'PLAYER_2';
+
+          const revealedQuestions =
+            fn.stage === 'REVEAL'
+              ? fn.questions.slice(0, fn.revealIndex + 1).map((q) => ({
+                  id: q.id,
+                  promptText: q.promptText,
+                  answerText: q.answerText,
+                  category: q.category,
+                  player1Correct: Boolean(fn.player1Answers[q.id]),
+                  player2Correct: Boolean(fn.player2Answers[q.id])
+                }))
+              : [];
+
+          const player1Score =
+            fn.stage === 'REVEAL'
+              ? fn.questions
+                  .slice(0, fn.revealIndex + 1)
+                  .filter((q) => fn.player1Answers[q.id]).length
+              : 0;
+
+          const player2Score =
+            fn.stage === 'REVEAL'
+              ? fn.questions
+                  .slice(0, fn.revealIndex + 1)
+                  .filter((q) => fn.player2Answers[q.id]).length
+              : 0;
+
+          return {
+            stage: fn.stage,
+            player1Id: fn.player1Id,
+            player2Id: fn.player2Id,
+            totalQuestions: fn.questions.length,
+            currentQuestionIndex: fn.currentQuestionIndex,
+            currentQuestion:
+              isPlayerTurn && currQ
+                ? {
+                    category: currQ.category,
+                    promptText: currQ.promptText,
+                    promptMedia: currQ.promptMediaId
+                      ? (session.mediaMap[currQ.promptMediaId] ?? null)
+                      : null
+                  }
+                : null,
+            revealIndex: fn.revealIndex,
+            revealedQuestions,
+            player1Score,
+            player2Score,
+            winnerPlayerId:
+              fn.stage === 'REVEAL' &&
+              fn.revealIndex >= fn.questions.length - 1
+                ? fn.winnerPlayerId
+                : null
+          };
+        })()
+      : null,
     currentQuestion:
       showPrompt && currentRaw
         ? {
