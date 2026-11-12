@@ -659,6 +659,62 @@ export function startFinalPlayer2(
   };
 }
 
+export interface WeakestLinkQuestionRequirement {
+  playerCount: number;
+  livesPerPlayer: number;
+  questionsPerRoundPerPlayer: number;
+  fullSurvivalRounds: number;
+  eliminationRounds: number;
+  totalMaxRounds: number;
+  minQuestionsNeeded: number;
+}
+
+/**
+ * Calculates the minimum number of regular pool questions required so no question
+ * repeats in the longest possible "Der Dümmste fliegt" match (nobody drops to 0 lives
+ * before everyone reaches 1 life left, until 2 survivors enter the 1-gegen-1 Finale).
+ */
+export function calculateMinQuestionsNeeded(
+  playerCount: number,
+  livesPerPlayer: number,
+  questionsPerRoundPerPlayer: number
+): WeakestLinkQuestionRequirement {
+  const P = Math.max(2, Math.floor(playerCount));
+  const L = Math.max(1, Math.floor(livesPerPlayer));
+  const Q = Math.max(1, Math.floor(questionsPerRoundPerPlayer));
+
+  if (P === 2) {
+    return {
+      playerCount: P,
+      livesPerPlayer: L,
+      questionsPerRoundPerPlayer: Q,
+      fullSurvivalRounds: 1,
+      eliminationRounds: 0,
+      totalMaxRounds: 1,
+      minQuestionsNeeded: 2 * Q
+    };
+  }
+
+  const fullSurvivalRounds = P * (L - 1);
+  const eliminationRounds = P - 2;
+  const totalMaxRounds = fullSurvivalRounds + eliminationRounds;
+
+  const fullSurvivalTurns = fullSurvivalRounds * P;
+  // Remaining elimination rounds reduce players from P down to 3 before the 2-player Finale:
+  // sum_{k=3}^{P} k = P * (P + 1) / 2 - 3
+  const eliminationTurns = (P * (P + 1)) / 2 - 3;
+
+  return {
+    playerCount: P,
+    livesPerPlayer: L,
+    questionsPerRoundPerPlayer: Q,
+    fullSurvivalRounds,
+    eliminationRounds,
+    totalMaxRounds,
+    minQuestionsNeeded: (fullSurvivalTurns + eliminationTurns) * Q
+  };
+}
+
 export function nextFinalRevealQuestion(
   state: WeakestLinkSessionState
 ): WeakestLinkSessionState {

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   ArrowLeft,
+  Calculator,
   ChevronDown,
   ChevronUp,
   Film,
@@ -20,6 +21,7 @@ import type {
   WeakestLinkTieBreaker
 } from '@shared/schema';
 import { MediaPicker } from '../../components/media/MediaPicker';
+import { calculateMinQuestionsNeeded } from '../../engine/weakest-link-engine';
 
 function uid(): string {
   return crypto.randomUUID();
@@ -153,6 +155,21 @@ export const WeakestLinkEditor: React.FC<WeakestLinkEditorProps> = ({
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [calcPlayerCount, setCalcPlayerCount] = useState<number>(4);
+
+  const questionRequirement = calculateMinQuestionsNeeded(
+    calcPlayerCount,
+    data.settings.defaultLives,
+    data.settings.questionsPerRoundPerPlayer ?? 3
+  );
+  const poolShortfall = Math.max(
+    0,
+    questionRequirement.minQuestionsNeeded - data.questions.length
+  );
+  const poolSurplus = Math.max(
+    0,
+    data.questions.length - questionRequirement.minQuestionsNeeded
+  );
 
   const registerMedia = (asset: MediaAssetRef | null): string | null => {
     if (!asset) return null;
@@ -408,6 +425,99 @@ export const WeakestLinkEditor: React.FC<WeakestLinkEditorProps> = ({
               />
               Fragen bei Spielstart zufällig mischen
             </label>
+          </div>
+        </div>
+
+        {/* Question Requirement Calculator (Worst-case / Longest Game) */}
+        <div className="rounded-2xl border border-sky-500/30 bg-sky-950/15 p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-2.5">
+              <Calculator className="h-5 w-5 text-sky-400 shrink-0" />
+              <div>
+                <h2 className="text-sm font-black uppercase tracking-wider text-sky-200">
+                  Fragen-Bedarfsrechner (keine doppelte Frage)
+                </h2>
+                <p className="text-xs text-slate-400">
+                  Berechnet den längstmöglichen Spielverlauf (niemand scheidet aus,
+                  bevor alle nur noch 1 Leben haben) bis zum 1-gegen-1 Finale.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs">
+                <span className="font-semibold text-slate-300">Spieleranzahl:</span>
+                <button
+                  type="button"
+                  onClick={() => setCalcPlayerCount((c) => Math.max(2, c - 1))}
+                  className="h-6 w-6 rounded bg-slate-800 font-bold text-white hover:bg-slate-700"
+                >
+                  -
+                </button>
+                <input
+                  type="number"
+                  min={2}
+                  max={20}
+                  value={calcPlayerCount}
+                  onChange={(e) =>
+                    setCalcPlayerCount(
+                      Math.max(2, Math.min(20, Number(e.target.value) || 2))
+                    )
+                  }
+                  className="w-12 rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-center font-black text-sky-300"
+                />
+                <button
+                  type="button"
+                  onClick={() => setCalcPlayerCount((c) => Math.min(20, c + 1))}
+                  className="h-6 w-6 rounded bg-slate-800 font-bold text-white hover:bg-slate-700"
+                >
+                  +
+                </button>
+              </div>
+
+              <div className="rounded-xl border border-slate-800 bg-slate-950/80 px-3 py-2 text-xs text-slate-300">
+                <span className="font-bold text-rose-300">
+                  {questionRequirement.questionsPerRoundPerPlayer}
+                </span>{' '}
+                Fragen/Runde •{' '}
+                <span className="font-bold text-rose-300">
+                  {questionRequirement.livesPerPlayer}
+                </span>{' '}
+                Leben
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800/90 bg-slate-950/80 px-4 py-3">
+            <div>
+              <p className="text-xs text-slate-400">
+                Mindestens benötigte Fragen im Haupt-Pool:
+              </p>
+              <div className="mt-0.5 flex items-baseline gap-2.5">
+                <span className="text-2xl font-black text-sky-300">
+                  {questionRequirement.minQuestionsNeeded} Fragen
+                </span>
+                <span className="text-xs text-slate-400">
+                  ({questionRequirement.totalMaxRounds} max. Runden:{' '}
+                  {calcPlayerCount === 2
+                    ? `1 reguläre Runde vor dem Finale`
+                    : `${questionRequirement.fullSurvivalRounds} Überlebensrunden à ${questionRequirement.playerCount} Spieler + ${questionRequirement.eliminationRounds} K.-o.-Runde${questionRequirement.eliminationRounds === 1 ? '' : 'n'}`}
+                  )
+                </span>
+              </div>
+            </div>
+
+            {poolShortfall === 0 ? (
+              <span className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-1.5 text-xs font-extrabold text-emerald-300">
+                ✓ Genug Fragen ({data.questions.length} / {questionRequirement.minQuestionsNeeded}
+                {poolSurplus > 0 ? `, +${poolSurplus} Puffer` : ''})
+              </span>
+            ) : (
+              <span className="rounded-xl border border-amber-500/40 bg-amber-500/15 px-3.5 py-1.5 text-xs font-extrabold text-amber-300">
+                Es fehlen noch {poolShortfall} Frage{poolShortfall === 1 ? '' : 'n'} (aktuell{' '}
+                {data.questions.length} / {questionRequirement.minQuestionsNeeded})
+              </span>
+            )}
           </div>
         </div>
 

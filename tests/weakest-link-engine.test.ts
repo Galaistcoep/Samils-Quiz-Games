@@ -4,6 +4,7 @@ import {
   adjustWeakestLinkVote,
   answerFinalQuestion,
   answerWeakestLinkQuestion,
+  calculateMinQuestionsNeeded,
   createWeakestLinkSession,
   deductWeakestLinkLife,
   getTiedHighestVotedPlayerIds,
@@ -325,6 +326,91 @@ describe('Der Dümmste fliegt Engine', () => {
       // Now all questions are revealed -> winner is revealed!
       expect(pub.final?.winnerPlayerId).toBe('p2');
     }
+  });
+
+  it('calculates minimum questions needed for longest possible game without repeats and matches full engine simulation', () => {
+    expect(calculateMinQuestionsNeeded(2, 3, 3)).toMatchObject({
+      fullSurvivalRounds: 1,
+      eliminationRounds: 0,
+      totalMaxRounds: 1,
+      minQuestionsNeeded: 6
+    });
+
+    expect(calculateMinQuestionsNeeded(3, 3, 3)).toMatchObject({
+      fullSurvivalRounds: 6,
+      eliminationRounds: 1,
+      totalMaxRounds: 7,
+      minQuestionsNeeded: 63
+    });
+
+    // 4 players, 3 lives, 3 questions/round:
+    // Rounds 1-8 keep all 4 alive (lives go 3->2->1 for everyone) = 8 * 4 * 3 = 96
+    // Round 9 has 4 alive -> 1 dies (3 left) = 12
+    // Round 10 has 3 alive -> 1 dies (2 left -> Finale) = 9
+    // Total = 117 questions across 10 max regular rounds
+    const req = calculateMinQuestionsNeeded(4, 3, 3);
+    expect(req).toMatchObject({
+      fullSurvivalRounds: 8,
+      eliminationRounds: 2,
+      totalMaxRounds: 10,
+      minQuestionsNeeded: 117
+    });
+
+    // Empirically simulate longest 4p / 3-lives / 3-questions match through engine functions
+    const questions = Array.from({ length: req.minQuestionsNeeded }, (_, i) => ({
+      id: `sim-q-${i + 1}`,
+      promptText: `Sim Frage ${i + 1}`,
+      answerText: `Antwort ${i + 1}`
+    }));
+
+    let state = createWeakestLinkSession(
+      'sim-quiz',
+      'Sim Quiz',
+      {
+        mode: 'weakest_link',
+        settings: {
+          defaultLives: 3,
+          roundDurationSeconds: null,
+          shuffleQuestions: false,
+          questionsPerRoundPerPlayer: 3
+        },
+        questions,
+        tieBreakers: [],
+        finalQuestions: [
+          { id: 'sim-fq1', promptText: 'F1', answerText: 'A1' }
+        ]
+      },
+      {},
+      [
+        { id: 'p1', name: 'P1', color: '#fff', avatar: '1' },
+        { id: 'p2', name: 'P2', color: '#fff', avatar: '2' },
+        { id: 'p3', name: 'P3', color: '#fff', avatar: '3' },
+        { id: 'p4', name: 'P4', color: '#fff', avatar: '4' }
+      ]
+    );
+
+    const askedQuestionIds: string[] = [];
+
+    while (state.phase === 'QUESTIONING') {
+      while (state.phase === 'QUESTIONING') {
+        const currentQ = state.orderedQuestions[state.questionCursor];
+        askedQuestionIds.push(currentQ.id);
+        state = answerWeakestLinkQuestion(state, true);
+      }
+
+      expect(state.phase).toBe('VOTING');
+      // Pick the alive player with the MOST remaining lives so nobody dies before everyone reaches 1 life
+      const highestLivesPlayer = [...state.players]
+        .filter((p) => !p.eliminated && p.lives > 0)
+        .sort((a, b) => b.lives - a.lives)[0];
+
+      state = deductWeakestLinkLife(state, highestLivesPlayer.id);
+      state = startNextWeakestLinkRound(state);
+    }
+
+    expect(state.phase).toBe('FINAL');
+    expect(askedQuestionIds).toHaveLength(117);
+    expect(new Set(askedQuestionIds).size).toBe(117);
   });
 });
 

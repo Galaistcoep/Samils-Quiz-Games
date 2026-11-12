@@ -16,6 +16,7 @@ import {
   type QuizDocument,
   type SavedPlayer
 } from '@shared/schema';
+import { calculateMinQuestionsNeeded } from '../engine/weakest-link-engine';
 import { useSessionStore } from '../store/use-session-store';
 
 interface LobbyViewProps {
@@ -467,43 +468,75 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
               )}
 
               {quiz.config.mode === 'weakest_link' && (
-                <div className="flex items-center justify-between border-t border-slate-800/80 pt-3">
-                  <div>
-                    <span className="block text-sm text-slate-300">
-                      Fragen pro Runde/pro Person
-                    </span>
-                    <span className="text-xs text-slate-500">
-                      Danach beginnt automatisch die Abstimmung
-                    </span>
+                <>
+                  <div className="flex items-center justify-between border-t border-slate-800/80 pt-3">
+                    <div>
+                      <span className="block text-sm text-slate-300">
+                        Fragen pro Runde/pro Person
+                      </span>
+                      <span className="text-xs text-slate-500">
+                        Danach beginnt automatisch die Abstimmung
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setWeakestLinkQuestionsPerPlayer((v) =>
+                            Math.max(1, v - 1)
+                          )
+                        }
+                        className="h-8 w-8 rounded-lg bg-slate-800 font-bold text-white hover:bg-slate-700"
+                      >
+                        -
+                      </button>
+                      <span className="w-14 text-center text-sm font-bold text-rose-300">
+                        {weakestLinkQuestionsPerPlayer}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setWeakestLinkQuestionsPerPlayer((v) =>
+                            Math.min(20, v + 1)
+                          )
+                        }
+                        className="h-8 w-8 rounded-lg bg-slate-800 font-bold text-white hover:bg-slate-700"
+                      >
+                        +
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setWeakestLinkQuestionsPerPlayer((v) =>
-                          Math.max(1, v - 1)
-                        )
-                      }
-                      className="h-8 w-8 rounded-lg bg-slate-800 font-bold text-white hover:bg-slate-700"
-                    >
-                      -
-                    </button>
-                    <span className="w-14 text-center text-sm font-bold text-rose-300">
-                      {weakestLinkQuestionsPerPlayer}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setWeakestLinkQuestionsPerPlayer((v) =>
-                          Math.min(20, v + 1)
-                        )
-                      }
-                      className="h-8 w-8 rounded-lg bg-slate-800 font-bold text-white hover:bg-slate-700"
-                    >
-                      +
-                    </button>
-                  </div>
-                </div>
+                  {(() => {
+                    const playerCountForCalc = Math.max(
+                      2,
+                      orderedSelectedPlayers.length
+                    );
+                    const req = calculateMinQuestionsNeeded(
+                      playerCountForCalc,
+                      startingLives,
+                      weakestLinkQuestionsPerPlayer
+                    );
+                    const available = quiz.config.questions.length;
+                    const enough = available >= req.minQuestionsNeeded;
+                    return (
+                      <div
+                        className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs ${
+                          enough
+                            ? 'border-emerald-500/30 bg-emerald-950/20 text-emerald-300'
+                            : 'border-amber-500/30 bg-amber-950/20 text-amber-300'
+                        }`}
+                      >
+                        <span>
+                          Benötigt ({playerCountForCalc} Sp., längster Verlauf):{' '}
+                          <strong>min. {req.minQuestionsNeeded} Fragen</strong>
+                        </span>
+                        <span className="font-bold">
+                          Pool: {available}/{req.minQuestionsNeeded}
+                        </span>
+                      </div>
+                    );
+                  })()}
+                </>
               )}
             </div>
           )}
