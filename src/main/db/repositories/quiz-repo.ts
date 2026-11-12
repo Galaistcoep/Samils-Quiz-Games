@@ -460,7 +460,12 @@ export class QuizRepository {
         author: 'Samil',
         config: {
           mode: 'scale',
-          settings: { defaultLives: 3, showPlacedValues: true, turnTimerSeconds: 30 },
+          settings: {
+            defaultLives: 3,
+            showPlacedValues: true,
+            turnTimerSeconds: 30,
+            randomizeCrowdOrder: true
+          },
           rounds: [
             {
               id: randomUUID(),

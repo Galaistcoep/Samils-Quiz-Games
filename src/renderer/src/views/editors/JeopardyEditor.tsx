@@ -259,10 +259,10 @@ export const JeopardyEditor: React.FC<JeopardyEditorProps> = ({
         for (const cl of cat.clues) {
           if (
             (!cl.promptText.trim() && !cl.promptMediaId) ||
-            !cl.answerText.trim()
+            (!cl.answerText.trim() && !cl.answerMediaId)
           ) {
             setError(
-              `${board.title} → Feld (${cat.name} • ${cl.points}) benötigt einen Hinweis (Text oder Medium) und eine Antwort.`
+              `${board.title} → Feld (${cat.name} • ${cl.points}) benötigt einen Hinweis (Text oder Medium) und eine Antwort (Text oder Medium).`
             );
             setActiveBoardIndex(bIdx);
             setSelectedCell({ catId: cat.id, clueId: cl.id });
@@ -509,7 +509,7 @@ export const JeopardyEditor: React.FC<JeopardyEditorProps> = ({
                       selectedCell?.clueId === cl.id;
                     const isFilled =
                       (Boolean(cl.promptText.trim()) || Boolean(cl.promptMediaId)) &&
-                      Boolean(cl.answerText.trim());
+                      (Boolean(cl.answerText.trim()) || Boolean(cl.answerMediaId));
                     const mAsset = cl.promptMediaId
                       ? mediaMap[cl.promptMediaId]
                       : null;

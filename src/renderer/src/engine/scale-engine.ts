@@ -5,6 +5,61 @@ import type {
 } from '@shared/game-state';
 import type { MediaAssetRef, ScaleItem, ScaleQuizData } from '@shared/schema';
 
+/**
+ * Produces a Fisher-Yates randomized permutation of item IDs so Crowd pool cards
+ * do not reveal the creator's sorted input order.
+ */
+export function shuffleScaleItemIds(
+  items: ScaleItem[],
+  rng: () => number = Math.random
+): string[] {
+  const originalIds = items.map((it) => it.id);
+  if (originalIds.length <= 1) return originalIds;
+
+  const shuffleOnce = (): string[] => {
+    const copy = [...originalIds];
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+  };
+
+  let shuffled = shuffleOnce();
+  if (originalIds.length >= 3) {
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const sameAsInput = shuffled.every((id, idx) => id === originalIds[idx]);
+      if (!sameAsInput) break;
+      shuffled = shuffleOnce();
+    }
+  }
+  return shuffled;
+}
+
+/**
+ * Returns remaining pool items in the Crowd display order: randomized via `crowdItemOrder`
+ * when enabled, or original creation order when disabled.
+ */
+export function getOrderedScaleRemainingItems(
+  state: Pick<
+    ScaleSessionState,
+    'remainingItems' | 'randomizeCrowdOrder' | 'crowdItemOrder'
+  >
+): ScaleItem[] {
+  if (!state.randomizeCrowdOrder || state.crowdItemOrder.length === 0) {
+    return state.remainingItems;
+  }
+
+  const indexById = new Map(
+    state.crowdItemOrder.map((id, idx) => [id, idx])
+  );
+  return [...state.remainingItems].sort(
+    (a, b) =>
+      (indexById.get(a.id) ?? Number.MAX_SAFE_INTEGER) -
+      (indexById.get(b.id) ?? Number.MAX_SAFE_INTEGER)
+  );
+}
+
 function setupRoundItems(items: ScaleItem[]): {
   anchor: ScaleItem | null;
   remaining: ScaleItem[];
@@ -23,11 +78,15 @@ export function createScaleSession(
   mediaMap: Record<string, MediaAssetRef>,
   roster: Array<{ id: string; name: string; color: string; avatar: string }>,
   startingLivesOverride?: number,
-  timerSecondsOverride?: number | null
+  timerSecondsOverride?: number | null,
+  randomizeCrowdOrderOverride?: boolean,
+  rng: () => number = Math.random
 ): ScaleSessionState {
   const livesPerRound =
     startingLivesOverride ?? data.settings?.defaultLives ?? 3;
   const showPlacedValues = data.settings?.showPlacedValues ?? true;
+  const randomizeCrowdOrder =
+    randomizeCrowdOrderOverride ?? data.settings?.randomizeCrowdOrder ?? true;
   const timerSecs =
     timerSecondsOverride !== undefined
       ? timerSecondsOverride
@@ -43,7 +102,13 @@ export function createScaleSession(
 
   const firstRound = data.rounds[0];
   const { anchor, remaining } = setupRoundItems(firstRound?.items ?? []);
-  const currentItem = remaining[0] ?? null;
+  const crowdItemOrder = shuffleScaleItemIds(remaining, rng);
+  const currentItem =
+    getOrderedScaleRemainingItems({
+      remainingItems: remaining,
+      randomizeCrowdOrder,
+      crowdItemOrder
+    })[0] ?? null;
 
   return {
     mode: 'scale',
@@ -54,6 +119,8 @@ export function createScaleSession(
     players,
     startingLivesPerRound: livesPerRound,
     showPlacedValues,
+    randomizeCrowdOrder,
+    crowdItemOrder,
     activePlayerIndex: 0,
     roundIndex: 0,
     turnCycle: 1,
@@ -78,6 +145,33 @@ export function toggleScaleShowValues(
   return {
     ...state,
     showPlacedValues: !state.showPlacedValues
+  };
+}
+
+export function toggleScaleCrowdOrder(
+  state: ScaleSessionState,
+  rng: () => number = Math.random
+): ScaleSessionState {
+  const nextEnabled = !state.randomizeCrowdOrder;
+  const nextOrder =
+    nextEnabled && state.crowdItemOrder.length === 0
+      ? shuffleScaleItemIds(state.remainingItems, rng)
+      : state.crowdItemOrder;
+  return {
+    ...state,
+    randomizeCrowdOrder: nextEnabled,
+    crowdItemOrder: nextOrder
+  };
+}
+
+export function reshuffleScaleCrowdOrder(
+  state: ScaleSessionState,
+  rng: () => number = Math.random
+): ScaleSessionState {
+  return {
+    ...state,
+    randomizeCrowdOrder: true,
+    crowdItemOrder: shuffleScaleItemIds(state.remainingItems, rng)
   };
 }
 
@@ -304,7 +398,12 @@ export function advanceScaleTurn(state: ScaleSessionState): ScaleSessionState {
     ? state.remainingItems.filter((it) => it.id !== state.currentItem?.id)
     : state.remainingItems;
 
-  const nextItem = rest[0] ?? null;
+  const nextItem =
+    getOrderedScaleRemainingItems({
+      remainingItems: rest,
+      randomizeCrowdOrder: state.randomizeCrowdOrder,
+      crowdItemOrder: state.crowdItemOrder
+    })[0] ?? null;
 
   const aliveCount = state.players.filter(
     (p) => !p.eliminated && p.lives > 0
@@ -456,7 +555,10 @@ export function passScaleTurnTimeout(
   };
 }
 
-export function startNextScaleRound(state: ScaleSessionState): ScaleSessionState {
+export function startNextScaleRound(
+  state: ScaleSessionState,
+  rng: () => number = Math.random
+): ScaleSessionState {
   const nextRoundIndex = state.roundIndex + 1;
   const nextRound = state.data.rounds[nextRoundIndex];
   if (!nextRound) {
@@ -464,7 +566,13 @@ export function startNextScaleRound(state: ScaleSessionState): ScaleSessionState
   }
 
   const { anchor, remaining } = setupRoundItems(nextRound.items);
-  const currentItem = remaining[0] ?? null;
+  const crowdItemOrder = shuffleScaleItemIds(remaining, rng);
+  const currentItem =
+    getOrderedScaleRemainingItems({
+      remainingItems: remaining,
+      randomizeCrowdOrder: state.randomizeCrowdOrder,
+      crowdItemOrder
+    })[0] ?? null;
   const livesPerRound = state.startingLivesPerRound;
 
   const resetPlayers = state.players.map((p) => ({
@@ -486,6 +594,7 @@ export function startNextScaleRound(state: ScaleSessionState): ScaleSessionState
     ...state,
     players: resetPlayers,
     roundIndex: nextRoundIndex,
+    crowdItemOrder,
     activePlayerIndex: 0,
     turnCycle: 1,
     turnsTakenInCycle: 0,

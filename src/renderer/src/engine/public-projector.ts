@@ -11,6 +11,7 @@ import {
   getCurrentJeopardyBoard,
   getJeopardyBuzzerPoints
 } from './jeopardy-engine';
+import { getOrderedScaleRemainingItems } from './scale-engine';
 
 /**
  * Converts the Moderator's authoritative session state into a strictly sanitized,
@@ -111,7 +112,7 @@ export function toPublicGameState(session: FullGameSession): PublicGameState {
           isStartingAnchor: isStarter
         };
       }),
-      poolItems: session.remainingItems.map((item) => ({
+      poolItems: getOrderedScaleRemainingItems(session).map((item) => ({
         id: item.id,
         label: item.label,
         media: item.mediaId ? (session.mediaMap[item.mediaId] ?? null) : null

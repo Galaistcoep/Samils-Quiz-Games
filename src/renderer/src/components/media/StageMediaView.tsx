@@ -9,6 +9,9 @@ interface StageMediaViewProps {
   mutedByDefault?: boolean;
   autoPlay?: boolean;
   maxHeightClass?: string;
+  maxHeightPx?: number | null;
+  compact?: boolean;
+  className?: string;
   incomingCommand?: CrowdMediaCommand | null;
 }
 
@@ -18,6 +21,9 @@ export const StageMediaView: React.FC<StageMediaViewProps> = ({
   mutedByDefault = false,
   autoPlay = true,
   maxHeightClass = 'max-h-[42vh]',
+  maxHeightPx = null,
+  compact = false,
+  className = '',
   incomingCommand = null
 }) => {
   const mediaElRef = useRef<HTMLMediaElement | null>(null);
@@ -43,20 +49,38 @@ export const StageMediaView: React.FC<StageMediaViewProps> = ({
   const url = getMediaAssetUrl(asset.fileName);
 
   if (asset.mediaType === 'image') {
+    const framePad = compact ? 10 : 18;
+    const innerMaxHeightStyle =
+      typeof maxHeightPx === 'number' && maxHeightPx > 0
+        ? { maxHeight: `${Math.max(48, Math.floor(maxHeightPx) - framePad)}px` }
+        : undefined;
+
     return (
-      <div className="flex items-center justify-center overflow-hidden rounded-2xl border border-white/10 bg-slate-950/60 p-2 shadow-xl">
+      <div
+        className={`inline-flex max-h-full max-w-full items-center justify-center overflow-hidden rounded-2xl border border-white/10 bg-slate-950/60 shadow-xl ${
+          compact ? 'p-1' : 'p-1.5 sm:p-2'
+        } ${className}`}
+      >
         <img
           src={url}
           alt={asset.originalName}
-          className={`${maxHeightClass} w-auto max-w-full rounded-xl object-contain`}
+          style={innerMaxHeightStyle}
+          className={`${innerMaxHeightStyle ? '' : maxHeightClass} h-auto w-auto max-w-full rounded-xl object-contain`}
         />
       </div>
     );
   }
 
   if (asset.mediaType === 'video') {
+    const videoMaxHeightStyle =
+      typeof maxHeightPx === 'number' && maxHeightPx > 0
+        ? { maxHeight: `${Math.max(60, Math.floor(maxHeightPx) - 4)}px` }
+        : undefined;
+
     return (
-      <div className="flex items-center justify-center overflow-hidden rounded-2xl border border-white/10 bg-black shadow-xl">
+      <div
+        className={`inline-flex max-h-full max-w-full items-center justify-center overflow-hidden rounded-2xl border border-white/10 bg-black shadow-xl ${className}`}
+      >
         <video
           key={asset.id}
           ref={(node) => {
@@ -67,7 +91,8 @@ export const StageMediaView: React.FC<StageMediaViewProps> = ({
           muted={mutedByDefault}
           controls={!isCrowdStage}
           playsInline
-          className={`${maxHeightClass} w-auto max-w-full object-contain`}
+          style={videoMaxHeightStyle}
+          className={`${videoMaxHeightStyle ? '' : maxHeightClass} h-auto w-auto max-w-full object-contain`}
         />
       </div>
     );
@@ -75,7 +100,11 @@ export const StageMediaView: React.FC<StageMediaViewProps> = ({
 
   // Audio
   return (
-    <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-indigo-500/30 bg-indigo-950/30 px-6 py-5 shadow-lg">
+    <div
+      className={`flex max-w-full flex-col items-center justify-center gap-2.5 rounded-2xl border border-indigo-500/30 bg-indigo-950/30 shadow-lg ${
+        compact ? 'px-4 py-3' : 'px-5 py-4 sm:px-6 sm:py-5'
+      } ${className}`}
+    >
       <div className="flex items-center gap-3">
         <div className="flex h-12 w-12 items-center justify-center rounded-full bg-indigo-500/20 text-indigo-300 ring-2 ring-indigo-400/30">
           <Music className="h-6 w-6 animate-pulse" />

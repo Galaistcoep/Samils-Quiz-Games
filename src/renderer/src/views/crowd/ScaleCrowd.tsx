@@ -1,5 +1,9 @@
-import React from 'react';
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
+import {
+  computeScalePoolLayout,
+  computeScaleRowLayout
+} from '../../engine/scale-layout';
 import { CheckCircle2, Heart, Image as ImageIcon, Timer, Trophy, XCircle } from 'lucide-react';
 import type { CrowdMediaCommand, PublicScaleState } from '@shared/game-state';
 import { getMediaAssetUrl } from '@shared/schema';
@@ -13,50 +17,224 @@ export const ScaleCrowd: React.FC<Props> = ({ state }) => {
   const activePlayer = state.players.find((p) => p.id === state.activePlayerId);
   const tickCount = Math.max(2, state.totalRoundItems || state.placedItems.length);
 
+  const rootRef = useRef<HTMLDivElement>(null);
+  const scaleRowRef = useRef<HTMLDivElement>(null);
+  const poolRef = useRef<HTMLDivElement>(null);
+  const summaryRowRef = useRef<HTMLDivElement>(null);
+
+  const [viewportBounds, setViewportBounds] = useState(() => {
+    const initialW = typeof window !== 'undefined' ? window.innerWidth : 1280;
+    const initialH = typeof window !== 'undefined' ? window.innerHeight : 720;
+    return {
+      rootWidth: initialW,
+      rootHeight: initialH,
+      scaleRowWidth: Math.max(240, initialW - 64),
+      poolWidth: Math.max(240, initialW - 64),
+      poolHeight: Math.max(120, Math.round(initialH * 0.42)),
+      summaryWidth: Math.max(240, initialW - 64)
+    };
+  });
+
+  useLayoutEffect(() => {
+    const updateBounds = () => {
+      setViewportBounds((prev) => {
+        const nextRootW =
+          rootRef.current?.clientWidth ||
+          (typeof window !== 'undefined' ? window.innerWidth : prev.rootWidth);
+        const nextRootH =
+          rootRef.current?.clientHeight ||
+          (typeof window !== 'undefined' ? window.innerHeight : prev.rootHeight);
+        const nextScaleW = scaleRowRef.current?.clientWidth || prev.scaleRowWidth;
+        const nextPoolW = poolRef.current?.clientWidth || prev.poolWidth;
+        const nextPoolH = poolRef.current?.clientHeight || prev.poolHeight;
+        const nextSummaryW =
+          summaryRowRef.current?.clientWidth || prev.summaryWidth;
+
+        if (
+          prev.rootWidth === nextRootW &&
+          prev.rootHeight === nextRootH &&
+          prev.scaleRowWidth === nextScaleW &&
+          prev.poolWidth === nextPoolW &&
+          prev.poolHeight === nextPoolH &&
+          prev.summaryWidth === nextSummaryW
+        ) {
+          return prev;
+        }
+        return {
+          rootWidth: nextRootW,
+          rootHeight: nextRootH,
+          scaleRowWidth: nextScaleW,
+          poolWidth: nextPoolW,
+          poolHeight: nextPoolH,
+          summaryWidth: nextSummaryW
+        };
+      });
+    };
+
+    updateBounds();
+
+    const observer = new ResizeObserver(updateBounds);
+    if (rootRef.current) observer.observe(rootRef.current);
+    if (scaleRowRef.current) observer.observe(scaleRowRef.current);
+    if (poolRef.current) observer.observe(poolRef.current);
+    if (summaryRowRef.current) observer.observe(summaryRowRef.current);
+    window.addEventListener('resize', updateBounds);
+
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', updateBounds);
+    };
+  }, [state.phase]);
+
+  const hasCandidateOnScale =
+    state.currentItem !== null && state.candidateSlotIndex !== null;
+
+  const rowLabels = useMemo(
+    () => [
+      ...state.placedItems.map((it) => it.label),
+      ...(hasCandidateOnScale && state.currentItem
+        ? [state.currentItem.label]
+        : [])
+    ],
+    [state.placedItems, hasCandidateOnScale, state.currentItem]
+  );
+
+  const rowLayout = useMemo(
+    () =>
+      computeScaleRowLayout({
+        containerWidth: viewportBounds.scaleRowWidth,
+        stageHeight: viewportBounds.rootHeight,
+        itemCount: rowLabels.length,
+        poolCount: state.poolItems.length,
+        labels: rowLabels,
+        showValues: state.showPlacedValues
+      }),
+    [
+      viewportBounds.scaleRowWidth,
+      viewportBounds.rootHeight,
+      rowLabels,
+      state.poolItems.length,
+      state.showPlacedValues
+    ]
+  );
+
+  const poolLabels = useMemo(
+    () => state.poolItems.map((it) => it.label),
+    [state.poolItems]
+  );
+
+  const poolLayout = useMemo(
+    () =>
+      computeScalePoolLayout({
+        containerWidth: viewportBounds.poolWidth,
+        containerHeight: viewportBounds.poolHeight,
+        itemCount: state.poolItems.length,
+        labels: poolLabels
+      }),
+    [
+      viewportBounds.poolWidth,
+      viewportBounds.poolHeight,
+      state.poolItems.length,
+      poolLabels
+    ]
+  );
+
+  const summaryRowLayout = useMemo(
+    () =>
+      computeScaleRowLayout({
+        containerWidth: viewportBounds.summaryWidth,
+        stageHeight: viewportBounds.rootHeight,
+        itemCount: state.placedItems.length,
+        poolCount: 0,
+        labels: state.placedItems.map((it) => it.label),
+        showValues: true,
+        isSummary: true
+      }),
+    [viewportBounds.summaryWidth, viewportBounds.rootHeight, state.placedItems]
+  );
+
   if (state.phase === 'ROUND_SUMMARY') {
     const awards = state.lastRoundResults ?? [];
     return (
-      <div className="flex h-full flex-col items-center justify-between gap-6 p-7">
+      <div
+        ref={rootRef}
+        className="flex h-full flex-col items-center justify-between gap-3 p-4 sm:gap-5 sm:p-6"
+      >
         <div className="text-center">
           <span className="text-xs font-extrabold uppercase tracking-[0.25em] text-rose-400">
             Runde {state.roundIndex + 1} / {state.totalRounds} abgeschlossen
           </span>
-          <h1 className="mt-1 text-4xl font-black uppercase italic tracking-wide text-white">
+          <h1 className="mt-1 text-[clamp(1.35rem,2.6vw,2.25rem)] font-black uppercase italic leading-tight tracking-wide text-white">
             {state.roundTitle} — Punktevergabe
           </h1>
         </div>
 
         {/* Completed Horizontal Scale */}
-        <div className="flex w-full max-w-7xl items-center justify-center gap-3 overflow-x-auto py-4">
-          {state.placedItems.map((it, idx) => (
-            <div
-              key={it.id}
-              className="flex w-36 shrink-0 flex-col items-center rounded-2xl border-2 border-rose-500/50 bg-slate-900/90 p-3 text-center shadow-lg"
-            >
-              <span className="text-xs font-black italic text-rose-400">
-                #{idx + 1}
-              </span>
-              {it.media && it.media.mediaType === 'image' ? (
-                <img
-                  src={getMediaAssetUrl(it.media.fileName)}
-                  alt={it.label}
-                  className="my-1.5 h-16 w-16 rounded-xl object-contain"
-                />
-              ) : (
-                <div className="my-1.5 flex h-14 w-14 items-center justify-center rounded-xl bg-slate-950 text-slate-600">
-                  <ImageIcon className="h-6 w-6" />
-                </div>
-              )}
-              <p className="line-clamp-2 text-xs font-black uppercase text-white">
-                {it.label}
-              </p>
-              {it.formattedValue !== null && (
-                <span className="mt-1 text-sm font-black text-rose-400">
-                  {it.formattedValue}
+        <div
+          ref={summaryRowRef}
+          className="flex w-full max-w-[1600px] flex-nowrap items-start justify-center overflow-hidden px-2 py-2"
+          style={{ gap: `${summaryRowLayout.gap}px` }}
+        >
+          {state.placedItems.map((it, idx) => {
+            const thumbSize = Math.max(
+              20,
+              Math.min(
+                summaryRowLayout.imageSize,
+                summaryRowLayout.cardWidth - 10
+              )
+            );
+            return (
+              <div
+                key={it.id}
+                className="flex shrink-0 flex-col items-center rounded-2xl border border-rose-500/40 bg-slate-900/90 p-1 text-center shadow-lg"
+                style={{ width: `${summaryRowLayout.cardWidth}px` }}
+              >
+                <span
+                  className="font-black italic text-rose-400"
+                  style={{ fontSize: `${summaryRowLayout.fontSize}px` }}
+                >
+                  #{idx + 1}
                 </span>
-              )}
-            </div>
-          ))}
+                <div
+                  className="my-1 flex shrink-0 items-center justify-center overflow-hidden rounded-xl border border-rose-500/35 bg-slate-950"
+                  style={{
+                    width: `${thumbSize}px`,
+                    height: `${thumbSize}px`
+                  }}
+                >
+                  {it.media && it.media.mediaType === 'image' ? (
+                    <img
+                      src={getMediaAssetUrl(it.media.fileName)}
+                      alt={it.label}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <ImageIcon
+                      className="text-slate-600"
+                      style={{
+                        width: `${Math.max(12, Math.round(thumbSize * 0.42))}px`,
+                        height: `${Math.max(12, Math.round(thumbSize * 0.42))}px`
+                      }}
+                    />
+                  )}
+                </div>
+                <p
+                  className="w-full break-words font-black uppercase leading-tight text-white [overflow-wrap:anywhere]"
+                  style={{ fontSize: `${summaryRowLayout.fontSize}px` }}
+                >
+                  {it.label}
+                </p>
+                {it.formattedValue !== null && (
+                  <span
+                    className="mt-0.5 font-black text-rose-400"
+                    style={{ fontSize: `${summaryRowLayout.valueFontSize}px` }}
+                  >
+                    {it.formattedValue}
+                  </span>
+                )}
+              </div>
+            );
+          })}
         </div>
 
         {/* Round Awards */}
@@ -106,7 +284,10 @@ export const ScaleCrowd: React.FC<Props> = ({ state }) => {
   }
 
   return (
-    <div className="flex h-full flex-col justify-between gap-4 p-6">
+    <div
+      ref={rootRef}
+      className="flex h-full flex-col justify-between gap-2 p-3 sm:gap-3 sm:p-4 lg:p-5"
+    >
       {/* Top Banner (Screenshot Style) */}
       <div className="flex items-center justify-between px-2">
         <div className="flex items-center gap-2">
@@ -116,7 +297,7 @@ export const ScaleCrowd: React.FC<Props> = ({ state }) => {
         </div>
 
         <div className="text-center">
-          <h1 className="text-4xl font-black uppercase italic tracking-wider text-white drop-shadow lg:text-5xl">
+          <h1 className="text-[clamp(1.35rem,2.7vw,2.75rem)] font-black uppercase italic leading-none tracking-wider text-white drop-shadow">
             <span className="text-emerald-400">‹</span> HIGHER OR LOWER{' '}
             <span className="text-emerald-400">›</span>
           </h1>
@@ -130,7 +311,7 @@ export const ScaleCrowd: React.FC<Props> = ({ state }) => {
               state.timer.remainingSeconds === 0 ||
               state.timer.remainingSeconds < state.timer.totalSeconds) && (
               <div
-                className={`mt-2 inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1 text-xs font-black tracking-wider shadow-lg ${
+                className={`mt-1.5 inline-flex items-center gap-1.5 rounded-full border px-3 py-0.5 text-xs font-black tracking-wider shadow-lg ${
                   state.timer.remainingSeconds === 0
                     ? 'animate-pulse border-rose-500 bg-rose-500/25 text-rose-300'
                     : state.timer.remainingSeconds <= 5
@@ -149,7 +330,7 @@ export const ScaleCrowd: React.FC<Props> = ({ state }) => {
         </div>
 
         <div className="text-right">
-          <p className="text-xl font-black uppercase italic tracking-wide text-rose-300 drop-shadow lg:text-2xl">
+          <p className="text-[clamp(0.9rem,1.45vw,1.45rem)] font-black uppercase italic tracking-wide text-rose-300 drop-shadow">
             {state.roundTitle}
           </p>
           <span className="inline-block rounded-lg border border-purple-400/40 bg-purple-950/60 px-3 py-0.5 text-xs font-black uppercase tracking-wider text-purple-200">
@@ -159,13 +340,13 @@ export const ScaleCrowd: React.FC<Props> = ({ state }) => {
       </div>
 
       {/* Horizontal Numbered Axis Bar (1 .. N, low --- high) */}
-      <div className="mx-auto w-full max-w-7xl px-4">
+      <div className="mx-auto w-full max-w-[1600px] px-1 sm:px-3">
         <div className="flex items-center justify-between gap-2">
-          <span className="shrink-0 text-xs font-black uppercase tracking-wider text-slate-300">
+          <span className="max-w-[24%] shrink-0 text-[clamp(9px,1vw,12px)] font-black uppercase leading-tight tracking-wider text-slate-300">
             low ({state.bottomLabel})
           </span>
 
-          <div className="relative flex flex-1 items-center justify-between py-3">
+          <div className="relative flex flex-1 items-center justify-between py-2">
             {/* Horizontal connecting line */}
             <div className="absolute right-0 left-0 top-1/2 h-0.5 -translate-y-1/2 bg-gradient-to-r from-rose-500/50 via-rose-400 to-rose-500/50" />
 
@@ -174,21 +355,25 @@ export const ScaleCrowd: React.FC<Props> = ({ state }) => {
                 key={`tick-${idx}`}
                 className="relative z-10 flex flex-col items-center"
               >
-                <span className="mb-1.5 text-sm font-black italic text-rose-400 drop-shadow lg:text-base">
+                <span className="mb-1 text-[clamp(10px,1.2vw,15px)] font-black italic text-rose-400 drop-shadow">
                   {idx + 1}
                 </span>
-                <div className="h-3.5 w-0.5 bg-rose-400 shadow-[0_0_8px_#fb7185]" />
+                <div className="h-3 w-0.5 bg-rose-400 shadow-[0_0_8px_#fb7185]" />
               </div>
             ))}
           </div>
 
-          <span className="shrink-0 text-xs font-black uppercase tracking-wider text-slate-300">
+          <span className="max-w-[24%] shrink-0 text-right text-[clamp(9px,1vw,12px)] font-black uppercase leading-tight tracking-wider text-slate-300">
             high ({state.topLabel})
           </span>
         </div>
 
         {/* Placed Items & Active Candidate Row directly under the horizontal scale */}
-        <div className="mt-2 flex min-h-[168px] flex-wrap items-start justify-center gap-3 py-2">
+        <div
+          ref={scaleRowRef}
+          className="mt-1.5 flex w-full flex-nowrap items-start justify-center py-1"
+          style={{ gap: `${rowLayout.gap}px` }}
+        >
           {Array.from({ length: state.placedItems.length + 1 }).map(
             (_, slotIdx) => {
               const placedAfter =
@@ -206,49 +391,67 @@ export const ScaleCrowd: React.FC<Props> = ({ state }) => {
                       layout
                       initial={{ scale: 0.85, opacity: 0 }}
                       animate={{ scale: 1, opacity: 1 }}
-                      className="flex flex-col items-center text-center"
+                      className="flex shrink-0 flex-col items-center text-center"
+                      style={{ width: `${rowLayout.cardWidth}px` }}
                     >
                       <div
-                        className={`flex h-24 w-24 items-center justify-center rounded-2xl border-2 bg-slate-900/95 p-2 shadow-xl transition lg:h-28 lg:w-28 ${
+                        className={`flex shrink-0 items-center justify-center overflow-hidden rounded-2xl border-2 bg-slate-900/95 shadow-xl transition ${
                           state.phase === 'REVEALED'
                             ? state.lastPlacementCorrect
                               ? 'border-emerald-400 shadow-emerald-500/30 ring-2 ring-emerald-400/50'
                               : 'border-rose-500 shadow-rose-500/40 ring-2 ring-rose-500/50'
                             : 'border-amber-400 border-dashed shadow-amber-500/30 ring-2 ring-amber-400/40'
                         }`}
+                        style={{
+                          width: `${rowLayout.imageSize}px`,
+                          height: `${rowLayout.imageSize}px`
+                        }}
                       >
                         {state.currentItem.media &&
                         state.currentItem.media.mediaType === 'image' ? (
                           <img
                             src={getMediaAssetUrl(state.currentItem.media.fileName)}
                             alt={state.currentItem.label}
-                            className="h-full w-full rounded-xl object-contain"
+                            className="h-full w-full object-cover"
                           />
                         ) : (
-                          <ImageIcon className="h-10 w-10 text-amber-300" />
+                          <ImageIcon
+                            className="text-amber-300"
+                            style={{
+                              width: `${rowLayout.iconSize}px`,
+                              height: `${rowLayout.iconSize}px`
+                            }}
+                          />
                         )}
                       </div>
-                      <p className="mt-1.5 max-w-[120px] truncate text-xs font-black uppercase tracking-wide text-white">
+                      <p
+                        className="mt-1 w-full break-words font-black uppercase leading-tight tracking-wide text-white [overflow-wrap:anywhere]"
+                        style={{ fontSize: `${rowLayout.fontSize}px` }}
+                      >
                         {state.currentItem.label}
                       </p>
                       {state.phase === 'REVEALED' ? (
                         <span
-                          className={`mt-0.5 inline-flex items-center gap-1 text-xs font-black ${
+                          className={`mt-0.5 inline-flex items-center gap-1 font-black ${
                             state.lastPlacementCorrect
                               ? 'text-emerald-400'
                               : 'text-rose-400'
                           }`}
+                          style={{ fontSize: `${rowLayout.valueFontSize}px` }}
                         >
                           {state.lastPlacementCorrect ? (
-                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            <CheckCircle2 className="h-3 w-3 shrink-0" />
                           ) : (
-                            <XCircle className="h-3.5 w-3.5" />
+                            <XCircle className="h-3 w-3 shrink-0" />
                           )}
                           {state.currentItem.formattedValue ??
                             (state.lastPlacementCorrect ? 'Richtig' : 'Falsch')}
                         </span>
                       ) : (
-                        <span className="mt-0.5 text-xs font-black text-amber-300">
+                        <span
+                          className="mt-0.5 font-black text-amber-300"
+                          style={{ fontSize: `${rowLayout.valueFontSize}px` }}
+                        >
                           ???
                         </span>
                       )}
@@ -259,25 +462,44 @@ export const ScaleCrowd: React.FC<Props> = ({ state }) => {
                   {placedAfter && (
                     <motion.div
                       layout
-                      className="flex flex-col items-center text-center"
+                      className="flex shrink-0 flex-col items-center text-center"
+                      style={{ width: `${rowLayout.cardWidth}px` }}
                     >
-                      <div className="flex h-24 w-24 items-center justify-center rounded-2xl border-2 border-rose-500/60 bg-slate-900/95 p-2 shadow-[0_0_20px_rgba(244,63,94,0.25)] lg:h-28 lg:w-28">
+                      <div
+                        className="flex shrink-0 items-center justify-center overflow-hidden rounded-2xl border-2 border-rose-500/60 bg-slate-900/95 shadow-[0_0_20px_rgba(244,63,94,0.25)]"
+                        style={{
+                          width: `${rowLayout.imageSize}px`,
+                          height: `${rowLayout.imageSize}px`
+                        }}
+                      >
                         {placedAfter.media &&
                         placedAfter.media.mediaType === 'image' ? (
                           <img
                             src={getMediaAssetUrl(placedAfter.media.fileName)}
                             alt={placedAfter.label}
-                            className="h-full w-full rounded-xl object-contain"
+                            className="h-full w-full object-cover"
                           />
                         ) : (
-                          <ImageIcon className="h-10 w-10 text-rose-400/70" />
+                          <ImageIcon
+                            className="text-rose-400/70"
+                            style={{
+                              width: `${rowLayout.iconSize}px`,
+                              height: `${rowLayout.iconSize}px`
+                            }}
+                          />
                         )}
                       </div>
-                      <p className="mt-1.5 max-w-[120px] truncate text-xs font-black uppercase tracking-wide text-white">
+                      <p
+                        className="mt-1 w-full break-words font-black uppercase leading-tight tracking-wide text-white [overflow-wrap:anywhere]"
+                        style={{ fontSize: `${rowLayout.fontSize}px` }}
+                      >
                         {placedAfter.label}
                       </p>
                       {placedAfter.formattedValue !== null && (
-                        <span className="mt-0.5 text-xs font-black text-rose-400">
+                        <span
+                          className="mt-0.5 font-black text-rose-400"
+                          style={{ fontSize: `${rowLayout.valueFontSize}px` }}
+                        >
                           {placedAfter.formattedValue}
                         </span>
                       )}
@@ -290,40 +512,65 @@ export const ScaleCrowd: React.FC<Props> = ({ state }) => {
         </div>
       </div>
 
-      {/* Bottom Pool of Unplaced Options (2 Rows of Image Cards like Screenshot) */}
-      <div className="mx-auto flex w-full max-w-6xl flex-1 items-center justify-center overflow-y-auto px-4">
-        <div className="flex flex-wrap items-center justify-center gap-4">
+      {/* Bottom Pool of Unplaced Options */}
+      <div
+        ref={poolRef}
+        className="mx-auto flex min-h-0 w-full max-w-[1600px] flex-1 items-center justify-center overflow-hidden px-2 py-1"
+      >
+        <div
+          className="flex flex-wrap items-start justify-center"
+          style={{
+            gap: `${poolLayout.gapY}px ${poolLayout.gapX}px`,
+            maxWidth: `${
+              poolLayout.columns * poolLayout.cellWidth +
+              Math.max(0, poolLayout.columns - 1) * poolLayout.gapX +
+              4
+            }px`
+          }}
+        >
           {state.poolItems.map((item) => {
             const isSelected = state.currentItem?.id === item.id;
             return (
               <motion.div
                 key={item.id}
                 layout
-                className={`flex flex-col items-center text-center transition ${
-                  isSelected ? 'scale-110' : 'opacity-90'
+                className={`flex shrink-0 flex-col items-center text-center transition ${
+                  isSelected ? 'z-10 scale-105' : 'opacity-90'
                 }`}
+                style={{ width: `${poolLayout.cellWidth}px` }}
               >
                 <div
-                  className={`flex h-20 w-20 items-center justify-center rounded-2xl border-2 bg-slate-900/95 p-2 shadow-lg lg:h-24 lg:w-24 ${
+                  className={`flex shrink-0 items-center justify-center overflow-hidden rounded-2xl border-2 bg-slate-900/95 shadow-lg ${
                     isSelected
                       ? 'border-amber-400 shadow-[0_0_22px_rgba(251,191,36,0.45)] ring-2 ring-amber-400/50'
                       : 'border-rose-500/45 shadow-[0_0_15px_rgba(244,63,94,0.18)]'
                   }`}
+                  style={{
+                    width: `${poolLayout.imageSize}px`,
+                    height: `${poolLayout.imageSize}px`
+                  }}
                 >
                   {item.media && item.media.mediaType === 'image' ? (
                     <img
                       src={getMediaAssetUrl(item.media.fileName)}
                       alt={item.label}
-                      className="h-full w-full rounded-xl object-contain"
+                      className="h-full w-full object-cover"
                     />
                   ) : (
-                    <ImageIcon className="h-8 w-8 text-slate-500" />
+                    <ImageIcon
+                      className="text-slate-500"
+                      style={{
+                        width: `${poolLayout.iconSize}px`,
+                        height: `${poolLayout.iconSize}px`
+                      }}
+                    />
                   )}
                 </div>
                 <p
-                  className={`mt-1.5 max-w-[110px] truncate text-[11px] font-black uppercase tracking-wide ${
+                  className={`mt-1 w-full break-words font-black uppercase leading-tight tracking-wide [overflow-wrap:anywhere] ${
                     isSelected ? 'text-amber-300' : 'text-slate-200'
                   }`}
+                  style={{ fontSize: `${poolLayout.fontSize}px` }}
                 >
                   {item.label}
                 </p>
@@ -334,7 +581,7 @@ export const ScaleCrowd: React.FC<Props> = ({ state }) => {
       </div>
 
       {/* Bottom Player Bar with Lives & Total Score */}
-      <div className="mx-auto flex flex-wrap items-center justify-center gap-3">
+      <div className="mx-auto flex flex-wrap items-center justify-center gap-2 sm:gap-3">
         {state.players.map((p) => {
           const isTurn = p.id === state.activePlayerId && !p.eliminated;
           return (
@@ -347,7 +594,7 @@ export const ScaleCrowd: React.FC<Props> = ({ state }) => {
                     ? p.color
                     : 'rgba(51,65,85,0.8)'
               }}
-              className={`flex min-w-[200px] items-center justify-between gap-4 rounded-2xl border-2 bg-slate-900/90 px-4 py-2.5 transition ${
+              className={`flex min-w-[145px] items-center justify-between gap-2.5 rounded-2xl border-2 bg-slate-900/90 px-3 py-1.5 transition sm:min-w-[175px] sm:gap-4 sm:px-4 sm:py-2 ${
                 p.eliminated
                   ? 'opacity-45 grayscale'
                   : isTurn

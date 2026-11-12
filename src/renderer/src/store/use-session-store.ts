@@ -28,6 +28,7 @@ interface SessionStore {
       startingLives?: number;
       timerSeconds?: number | null;
       questionsPerRoundPerPlayer?: number;
+      randomizeCrowdOrder?: boolean;
     }
   ) => void;
 
@@ -84,7 +85,8 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
         quiz.mediaMap,
         roster,
         options?.startingLives,
-        options?.timerSeconds
+        options?.timerSeconds,
+        options?.randomizeCrowdOrder
       );
     } else {
       initial = createWeakestLinkSession(

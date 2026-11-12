@@ -55,6 +55,12 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
       : null
   );
 
+  const [scaleRandomizeCrowdOrder, setScaleRandomizeCrowdOrder] = useState<boolean>(
+    quiz.config.mode === 'scale'
+      ? (quiz.config.settings?.randomizeCrowdOrder ?? true)
+      : true
+  );
+
   const [weakestLinkQuestionsPerPlayer, setWeakestLinkQuestionsPerPlayer] =
     useState<number>(
       quiz.config.mode === 'weakest_link'
@@ -145,6 +151,8 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
           quiz.config.mode === 'scale'
             ? (scaleTimerSeconds ?? undefined)
             : undefined,
+        randomizeCrowdOrder:
+          quiz.config.mode === 'scale' ? scaleRandomizeCrowdOrder : undefined,
         questionsPerRoundPerPlayer:
           quiz.config.mode === 'weakest_link'
             ? weakestLinkQuestionsPerPlayer
@@ -400,43 +408,62 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
               </div>
 
               {quiz.config.mode === 'scale' && (
-                <div className="flex items-center justify-between border-t border-slate-800/80 pt-3">
-                  <div>
-                    <span className="block text-sm text-slate-300">
-                      Zug-Timer (Moderator-Start)
-                    </span>
-                    <span className="text-xs text-slate-500">
-                      Mod startet bei Bedarf manuell
-                    </span>
+                <>
+                  <div className="flex items-center justify-between border-t border-slate-800/80 pt-3">
+                    <div>
+                      <span className="block text-sm text-slate-300">
+                        Zug-Timer (Moderator-Start)
+                      </span>
+                      <span className="text-xs text-slate-500">
+                        Mod startet bei Bedarf manuell
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setScaleTimerSeconds((v) =>
+                            v === null ? 30 : Math.max(10, v - 5)
+                          )
+                        }
+                        className="h-8 w-8 rounded-lg bg-slate-800 font-bold text-white hover:bg-slate-700"
+                      >
+                        -
+                      </button>
+                      <span className="w-14 text-center text-sm font-bold text-amber-400">
+                        {scaleTimerSeconds ? `${scaleTimerSeconds}s` : 'Aus'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setScaleTimerSeconds((v) =>
+                            v === null ? 30 : Math.min(180, v + 5)
+                          )
+                        }
+                        className="h-8 w-8 rounded-lg bg-slate-800 font-bold text-white hover:bg-slate-700"
+                      >
+                        +
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setScaleTimerSeconds((v) =>
-                          v === null ? 30 : Math.max(10, v - 5)
-                        )
-                      }
-                      className="h-8 w-8 rounded-lg bg-slate-800 font-bold text-white hover:bg-slate-700"
-                    >
-                      -
-                    </button>
-                    <span className="w-14 text-center text-sm font-bold text-amber-400">
-                      {scaleTimerSeconds ? `${scaleTimerSeconds}s` : 'Aus'}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setScaleTimerSeconds((v) =>
-                          v === null ? 30 : Math.min(180, v + 5)
-                        )
-                      }
-                      className="h-8 w-8 rounded-lg bg-slate-800 font-bold text-white hover:bg-slate-700"
-                    >
-                      +
-                    </button>
-                  </div>
-                </div>
+
+                  <label className="flex cursor-pointer items-center justify-between border-t border-slate-800/80 pt-3">
+                    <div>
+                      <span className="block text-sm text-slate-300">
+                        Optionen im Publikum mischen
+                      </span>
+                      <span className="text-xs text-slate-500">
+                        Zufällige Reihenfolge statt Erstell-Reihenfolge
+                      </span>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={scaleRandomizeCrowdOrder}
+                      onChange={(e) => setScaleRandomizeCrowdOrder(e.target.checked)}
+                      className="h-4 w-4 accent-sky-500"
+                    />
+                  </label>
+                </>
               )}
 
               {quiz.config.mode === 'weakest_link' && (

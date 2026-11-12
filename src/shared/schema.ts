@@ -89,12 +89,14 @@ export const ScaleQuizDataSchema = z.object({
     .object({
       defaultLives: z.number().int().min(1).max(10).default(3),
       showPlacedValues: z.boolean().default(true),
-      turnTimerSeconds: z.number().int().positive().nullable().default(30)
+      turnTimerSeconds: z.number().int().positive().nullable().default(30),
+      randomizeCrowdOrder: z.boolean().default(true)
     })
     .default({
       defaultLives: 3,
       showPlacedValues: true,
-      turnTimerSeconds: 30
+      turnTimerSeconds: 30,
+      randomizeCrowdOrder: true
     }),
   rounds: z.array(ScaleRoundSchema)
 });

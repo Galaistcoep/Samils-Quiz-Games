@@ -90,6 +90,8 @@ export interface ScaleSessionState {
   players: SessionPlayer[];
   startingLivesPerRound: number;
   showPlacedValues: boolean;
+  randomizeCrowdOrder: boolean;
+  crowdItemOrder: string[];
   activePlayerIndex: number;
   roundIndex: number;
   turnCycle: number;

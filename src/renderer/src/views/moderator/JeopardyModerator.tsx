@@ -152,7 +152,7 @@ export const JeopardyModerator: React.FC<Props> = ({ session }) => {
 
         <div
           style={{
-            gridTemplateColumns: `repeat(${currentBoard.categories.length}, minmax(170px, 1fr))`
+            gridTemplateColumns: `repeat(${currentBoard.categories.length}, minmax(135px, 1fr))`
           }}
           className="grid gap-3 overflow-x-auto pb-2"
         >
@@ -231,10 +231,10 @@ export const JeopardyModerator: React.FC<Props> = ({ session }) => {
     : null;
 
   return (
-    <div className="mx-auto grid max-w-6xl grid-cols-1 gap-5 lg:grid-cols-12">
+    <div className="mx-auto grid max-w-6xl grid-cols-1 gap-4 md:grid-cols-12">
       {/* Left: Clue & Private Answer */}
-      <div className="space-y-4 lg:col-span-7">
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 space-y-4">
+      <div className="space-y-4 md:col-span-7">
+        <div className="space-y-3.5 rounded-2xl border border-slate-800 bg-slate-900/80 p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <span className="text-xs font-bold uppercase tracking-wider text-indigo-400">
@@ -302,28 +302,47 @@ export const JeopardyModerator: React.FC<Props> = ({ session }) => {
             )}
           </div>
 
-          <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4">
-            <p className="text-xs font-semibold uppercase text-slate-500">
-              Hinweis im Publikum:
-            </p>
-            <p className="mt-1 text-lg font-semibold text-white">
-              {clue.promptText || '(Nur Medien-Hinweis)'}
-            </p>
-            {promptMedia && (
-              <div className="mt-3">
-                <StageMediaView
-                  asset={promptMedia}
-                  mutedByDefault={crowdOpen}
-                  autoPlay={false}
-                  maxHeightClass="max-h-48"
-                />
+          <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3.5 sm:p-4">
+            <div
+              className={
+                promptMedia &&
+                promptMedia.mediaType !== 'audio' &&
+                Boolean(clue.promptText)
+                  ? 'flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between'
+                  : 'space-y-2.5'
+              }
+            >
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-semibold uppercase text-slate-500">
+                  Hinweis im Publikum:
+                </p>
+                <p className="mt-1 break-words text-base font-semibold text-white sm:text-lg">
+                  {clue.promptText || '(Nur Medien-Hinweis)'}
+                </p>
               </div>
-            )}
+              {promptMedia && (
+                <div
+                  className={
+                    promptMedia.mediaType !== 'audio' && Boolean(clue.promptText)
+                      ? 'flex shrink-0 justify-center sm:max-w-[46%]'
+                      : 'flex justify-center'
+                  }
+                >
+                  <StageMediaView
+                    asset={promptMedia}
+                    mutedByDefault={crowdOpen}
+                    autoPlay={false}
+                    compact
+                    maxHeightClass="max-h-[clamp(6.5rem,22vh,13rem)]"
+                  />
+                </div>
+              )}
+            </div>
           </div>
 
           {/* SECRET ANSWER BOX */}
-          <div className="rounded-2xl border-2 border-emerald-500/50 bg-emerald-950/25 p-4">
-            <div className="flex items-center justify-between">
+          <div className="rounded-2xl border-2 border-emerald-500/50 bg-emerald-950/25 p-3.5 sm:p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-extrabold uppercase tracking-wider text-emerald-400">
                 🔒 Geheime richtige Antwort
               </span>
@@ -339,31 +358,49 @@ export const JeopardyModerator: React.FC<Props> = ({ session }) => {
                   : 'Im Publikum noch verdeckt'}
               </span>
             </div>
-            <p className="mt-2 text-xl font-extrabold text-emerald-100">
-              {clue.answerText}
-            </p>
-            {clue.moderatorNotes && (
-              <p className="mt-2 text-xs italic text-amber-200/90">
-                Notiz: {clue.moderatorNotes}
-              </p>
-            )}
-            {answerMedia && (
-              <div className="mt-3">
-                <StageMediaView
-                  asset={answerMedia}
-                  mutedByDefault={crowdOpen}
-                  autoPlay={false}
-                  maxHeightClass="max-h-36"
-                />
+
+            <div
+              className={
+                answerMedia && answerMedia.mediaType !== 'audio'
+                  ? 'mt-2 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between'
+                  : 'mt-2 space-y-2.5'
+              }
+            >
+              <div className="min-w-0 flex-1">
+                <p className="break-words text-lg font-extrabold text-emerald-100 sm:text-xl">
+                  {clue.answerText || '(Nur Medien-Antwort)'}
+                </p>
+                {clue.moderatorNotes && (
+                  <p className="mt-1.5 break-words text-xs italic text-amber-200/90">
+                    Notiz: {clue.moderatorNotes}
+                  </p>
+                )}
               </div>
-            )}
+              {answerMedia && (
+                <div
+                  className={
+                    answerMedia.mediaType !== 'audio'
+                      ? 'flex shrink-0 justify-center sm:max-w-[45%]'
+                      : 'flex justify-center'
+                  }
+                >
+                  <StageMediaView
+                    asset={answerMedia}
+                    mutedByDefault={crowdOpen}
+                    autoPlay={false}
+                    compact
+                    maxHeightClass="max-h-[clamp(5.5rem,18vh,11rem)]"
+                  />
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </div>
 
       {/* Right: Turn / Buzzer Flow & Clue Resolution */}
-      <div className="space-y-4 lg:col-span-5">
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 space-y-4">
+      <div className="space-y-4 md:col-span-5">
+        <div className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900/80 p-4 sm:p-5">
           {(() => {
             const activeClue = session.activeClue;
             const fullPoints = activeClue.effectivePoints;

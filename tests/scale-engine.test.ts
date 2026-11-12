@@ -6,16 +6,24 @@ import {
   createScaleSession,
   isValidScaleSlot,
   passScaleTurnTimeout,
+  reshuffleScaleCrowdOrder,
   revealScalePlacement,
   selectScaleCandidateSlot,
   selectScalePoolItem,
+  startNextScaleRound,
+  toggleScaleCrowdOrder,
   toggleScaleShowValues
 } from '../src/renderer/src/engine/scale-engine';
 import type { ScaleQuizData } from '../src/shared/schema';
 
 const sampleScale: ScaleQuizData = {
   mode: 'scale',
-  settings: { defaultLives: 1, showPlacedValues: true, turnTimerSeconds: 30 },
+  settings: {
+    defaultLives: 1,
+    showPlacedValues: true,
+    turnTimerSeconds: 30,
+    randomizeCrowdOrder: true
+  },
   rounds: [
     {
       id: 'r1',
@@ -233,6 +241,106 @@ describe('Höher oder Tiefer (Einordnen) Scale Engine', () => {
     expect(state.phase).toBe('FINISHED');
     expect(state.players[0].score).toBe(2);
     expect(state.players[1].score).toBe(2);
+  });
+
+  it('randomizes crowd pool order even when created sorted, and supports toggling and reshuffling', () => {
+    const sortedQuiz: ScaleQuizData = {
+      mode: 'scale',
+      settings: {
+        defaultLives: 3,
+        showPlacedValues: true,
+        turnTimerSeconds: 30,
+        randomizeCrowdOrder: true
+      },
+      rounds: [
+        {
+          id: 'r1',
+          title: 'Runde 1',
+          topLabel: 'Hoch',
+          bottomLabel: 'Tief',
+          items: [
+            { id: 'anchor', label: 'Anker', numericValue: 50, isStartingAnchor: true },
+            { id: 'i1', label: 'Option 1', numericValue: 10 },
+            { id: 'i2', label: 'Option 2', numericValue: 20 },
+            { id: 'i3', label: 'Option 3', numericValue: 30 },
+            { id: 'i4', label: 'Option 4', numericValue: 40 },
+            { id: 'i5', label: 'Option 5', numericValue: 60 },
+            { id: 'i6', label: 'Option 6', numericValue: 70 }
+          ]
+        },
+        {
+          id: 'r2',
+          title: 'Runde 2',
+          topLabel: 'Hoch',
+          bottomLabel: 'Tief',
+          items: [
+            { id: 'r2-anchor', label: 'Anker 2', numericValue: 50, isStartingAnchor: true },
+            { id: 'r2-1', label: 'B1', numericValue: 10 },
+            { id: 'r2-2', label: 'B2', numericValue: 20 },
+            { id: 'r2-3', label: 'B3', numericValue: 80 }
+          ]
+        }
+      ]
+    };
+
+    // Deterministic seeded RNG
+    let seed = 42;
+    const seededRng = () => {
+      seed = (seed * 1664525 + 1013904223) % 4294967296;
+      return seed / 4294967296;
+    };
+
+    let state = createScaleSession(
+      's-rand',
+      'Shuffle Test',
+      sortedQuiz,
+      {},
+      [{ id: 'p1', name: 'Max', color: '#38bdf8', avatar: '🦊' }],
+      undefined,
+      undefined,
+      undefined,
+      seededRng
+    );
+
+    const creationOrder = ['i1', 'i2', 'i3', 'i4', 'i5', 'i6'];
+    const pub1 = toPublicGameState(state);
+    expect(pub1.mode).toBe('scale');
+    if (pub1.mode === 'scale') {
+      const ids = pub1.poolItems.map((it) => it.id);
+      expect(ids).toHaveLength(6);
+      expect(new Set(ids)).toEqual(new Set(creationOrder));
+      expect(ids).not.toEqual(creationOrder);
+    }
+
+    // Toggling off restores creation order in crowd projection
+    state = toggleScaleCrowdOrder(state);
+    expect(state.randomizeCrowdOrder).toBe(false);
+    const pubOriginal = toPublicGameState(state);
+    if (pubOriginal.mode === 'scale') {
+      expect(pubOriginal.poolItems.map((it) => it.id)).toEqual(creationOrder);
+    }
+
+    // Explicit selection + candidate slot preserved when reshuffling mid-turn
+    state = selectScalePoolItem(state, 'i3');
+    state = selectScaleCandidateSlot(state, 0);
+    state = reshuffleScaleCrowdOrder(state, seededRng);
+    expect(state.randomizeCrowdOrder).toBe(true);
+    expect(state.currentItem?.id).toBe('i3');
+    expect(state.candidateSlotIndex).toBe(0);
+
+    const pubReshuffled = toPublicGameState(state);
+    if (pubReshuffled.mode === 'scale') {
+      expect(pubReshuffled.poolItems.map((it) => it.id)).not.toEqual(creationOrder);
+    }
+
+    // Starting next round generates a new shuffled order for round 2 items
+    state = startNextScaleRound(state, seededRng);
+    const pubRound2 = toPublicGameState(state);
+    if (pubRound2.mode === 'scale') {
+      const r2Ids = pubRound2.poolItems.map((it) => it.id);
+      expect(new Set(r2Ids)).toEqual(new Set(['r2-1', 'r2-2', 'r2-3']));
+      expect(r2Ids).not.toEqual(['r2-1', 'r2-2', 'r2-3']);
+    }
   });
 });
 

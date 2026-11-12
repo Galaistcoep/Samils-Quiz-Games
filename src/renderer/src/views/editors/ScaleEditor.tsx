@@ -24,7 +24,12 @@ function uid(): string {
 function createDefaultScaleData(): ScaleQuizData {
   return {
     mode: 'scale',
-    settings: { defaultLives: 3, showPlacedValues: true, turnTimerSeconds: 30 },
+    settings: {
+      defaultLives: 3,
+      showPlacedValues: true,
+      turnTimerSeconds: 30,
+      randomizeCrowdOrder: true
+    },
     rounds: [
       {
         id: uid(),
@@ -310,69 +315,101 @@ export const ScaleEditor: React.FC<ScaleEditorProps> = ({
                 value={data.settings?.defaultLives ?? 3}
                 onChange={(e) =>
                   setData((prev) => ({
-                    ...prev,
-                    settings: {
-                      ...prev.settings,
-                      showPlacedValues: prev.settings?.showPlacedValues ?? true,
-                      defaultLives: Math.max(
-                        1,
-                        Math.min(10, Number(e.target.value) || 3)
-                      )
+                      ...prev,
+                      settings: {
+                        defaultLives: Math.max(
+                          1,
+                          Math.min(10, Number(e.target.value) || 3)
+                        ),
+                        showPlacedValues: prev.settings?.showPlacedValues ?? true,
+                        turnTimerSeconds: prev.settings?.turnTimerSeconds ?? 30,
+                        randomizeCrowdOrder:
+                          prev.settings?.randomizeCrowdOrder ?? true
+                      }
+                    }))
+                  }
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm font-bold text-rose-300"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-xs font-medium text-emerald-400">
+                  Werte auf der Skala anzeigen
+                </label>
+                <label className="flex cursor-pointer items-center justify-between rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-xs text-slate-200">
+                  <span>
+                    Werte eingeordneter Optionen im Publikum zeigen (Start-Referenz wird immer gezeigt)
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={data.settings?.showPlacedValues ?? true}
+                    onChange={(e) =>
+                      setData((prev) => ({
+                        ...prev,
+                        settings: {
+                          defaultLives: prev.settings?.defaultLives ?? 3,
+                          showPlacedValues: e.target.checked,
+                          turnTimerSeconds: prev.settings?.turnTimerSeconds ?? 30,
+                          randomizeCrowdOrder:
+                            prev.settings?.randomizeCrowdOrder ?? true
+                        }
+                      }))
                     }
-                  }))
-                }
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm font-bold text-rose-300"
-              />
-            </div>
-            <div className="sm:col-span-2">
-              <label className="mb-1 block text-xs font-medium text-emerald-400">
-                Werte auf der Skala anzeigen
-              </label>
-              <label className="flex cursor-pointer items-center justify-between rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-xs text-slate-200">
-                <span>
-                  Werte eingeordneter Optionen im Publikum zeigen (Start-Referenz wird immer gezeigt)
-                </span>
+                    className="h-4 w-4 accent-emerald-500"
+                  />
+                </label>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-amber-400">
+                  Zug-Timer (Sekunden)
+                </label>
                 <input
-                  type="checkbox"
-                  checked={data.settings?.showPlacedValues ?? true}
-                  onChange={(e) =>
+                  type="number"
+                  min={5}
+                  max={300}
+                  placeholder="z. B. 30"
+                  value={data.settings?.turnTimerSeconds ?? ''}
+                  onChange={(e) => {
+                    const val = e.target.value === '' ? null : Number(e.target.value);
                     setData((prev) => ({
                       ...prev,
                       settings: {
                         defaultLives: prev.settings?.defaultLives ?? 3,
-                        showPlacedValues: e.target.checked,
-                        turnTimerSeconds: prev.settings?.turnTimerSeconds ?? 30
+                        showPlacedValues: prev.settings?.showPlacedValues ?? true,
+                        turnTimerSeconds: val && val > 0 ? val : null,
+                        randomizeCrowdOrder:
+                          prev.settings?.randomizeCrowdOrder ?? true
                       }
-                    }))
-                  }
-                  className="h-4 w-4 accent-emerald-500"
+                    }));
+                  }}
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm font-bold text-amber-300"
                 />
-              </label>
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-amber-400">
-                Zug-Timer (Sekunden)
-              </label>
-              <input
-                type="number"
-                min={5}
-                max={300}
-                placeholder="z. B. 30"
-                value={data.settings?.turnTimerSeconds ?? ''}
-                onChange={(e) => {
-                  const val = e.target.value === '' ? null : Number(e.target.value);
-                  setData((prev) => ({
-                    ...prev,
-                    settings: {
-                      defaultLives: prev.settings?.defaultLives ?? 3,
-                      showPlacedValues: prev.settings?.showPlacedValues ?? true,
-                      turnTimerSeconds: val && val > 0 ? val : null
+              </div>
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-xs font-medium text-sky-400">
+                  Reihenfolge im Publikum
+                </label>
+                <label className="flex cursor-pointer items-center justify-between rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-xs text-slate-200">
+                  <span>
+                    Optionen im Publikums-Pool zufällig mischen (verhindert Lösungs-Hinweise durch Eingabereihenfolge)
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={data.settings?.randomizeCrowdOrder ?? true}
+                    onChange={(e) =>
+                      setData((prev) => ({
+                        ...prev,
+                        settings: {
+                          defaultLives: prev.settings?.defaultLives ?? 3,
+                          showPlacedValues: prev.settings?.showPlacedValues ?? true,
+                          turnTimerSeconds: prev.settings?.turnTimerSeconds ?? 30,
+                          randomizeCrowdOrder: e.target.checked
+                        }
+                      }))
                     }
-                  }));
-                }}
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm font-bold text-amber-300"
-              />
-            </div>
+                    className="h-4 w-4 accent-sky-500"
+                  />
+                </label>
+              </div>
             <div>
               <MediaPicker
                 label="Titelbild (optional)"
@@ -505,7 +542,10 @@ export const ScaleEditor: React.FC<ScaleEditorProps> = ({
               <div className="space-y-3 pt-2">
                 <div className="flex items-center justify-between">
                   <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                    Einzuordnende Optionen ({activeRound.items.length}) — Zugreihenfolge
+                    Einzuordnende Optionen ({activeRound.items.length}) —{' '}
+                    {(data.settings?.randomizeCrowdOrder ?? true)
+                      ? 'Im Publikum zufällig gemischt'
+                      : 'Zugreihenfolge'}
                   </p>
                   <button
                     type="button"

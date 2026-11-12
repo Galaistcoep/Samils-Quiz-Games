@@ -7,9 +7,11 @@ import {
   EyeOff,
   Heart,
   Image as ImageIcon,
+  ListOrdered,
   Pause,
   Play,
   RotateCcw,
+  Shuffle,
   Sparkles,
   Timer,
   Trophy,
@@ -20,13 +22,16 @@ import { formatScaleValue, getMediaAssetUrl } from '@shared/schema';
 import { StageMediaView } from '../../components/media/StageMediaView';
 import {
   advanceScaleTurn,
+  getOrderedScaleRemainingItems,
   getValidScaleSlotIndices,
   isValidScaleSlot,
   passScaleTurnTimeout,
+  reshuffleScaleCrowdOrder,
   revealScalePlacement,
   selectScaleCandidateSlot,
   selectScalePoolItem,
   startNextScaleRound,
+  toggleScaleCrowdOrder,
   toggleScaleShowValues
 } from '../../engine/scale-engine';
 import { useSessionStore } from '../../store/use-session-store';
@@ -178,6 +183,52 @@ export const ScaleModerator: React.FC<Props> = ({ session }) => {
               </>
             )}
           </button>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() =>
+                updateSession(
+                  (prev) =>
+                    prev.mode === 'scale' ? toggleScaleCrowdOrder(prev) : prev,
+                  { recordUndo: false }
+                )
+              }
+              className={`inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-extrabold transition ${
+                session.randomizeCrowdOrder
+                  ? 'border-sky-500/50 bg-sky-500/15 text-sky-300 hover:bg-sky-500/25'
+                  : 'border-slate-700 bg-slate-950 text-slate-300 hover:border-slate-500 hover:text-white'
+              }`}
+              title="Schaltet um, ob Optionen im Publikum zufällig gemischt oder in Erstell-Reihenfolge angezeigt werden"
+            >
+              {session.randomizeCrowdOrder ? (
+                <>
+                  <Shuffle className="h-4 w-4 text-sky-400" />
+                  Pool: GEMISCHT
+                </>
+              ) : (
+                <>
+                  <ListOrdered className="h-4 w-4 text-slate-400" />
+                  Pool: ORIGINAL
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                updateSession(
+                  (prev) =>
+                    prev.mode === 'scale' ? reshuffleScaleCrowdOrder(prev) : prev,
+                  { recordUndo: false }
+                )
+              }
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-extrabold text-sky-300 transition hover:border-sky-500/50 hover:bg-sky-500/15"
+              title="Publikums-Pool jetzt neu durchmischen"
+            >
+              <Shuffle className="h-3.5 w-3.5" />
+              Neu mischen
+            </button>
+          </div>
 
           {session.timer && (
             <div className="flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 shadow-inner">
@@ -354,7 +405,7 @@ export const ScaleModerator: React.FC<Props> = ({ session }) => {
                       Slot #{slotIndex + 1}
                     </span>
                     {isSelected && currentItem && (
-                      <span className="mt-1 line-clamp-2 text-[11px] font-bold text-amber-200">
+                      <span className="mt-1 break-words text-[11px] font-bold leading-tight text-amber-200 [overflow-wrap:anywhere]">
                         👉 {currentItem.label}
                       </span>
                     )}
@@ -367,22 +418,22 @@ export const ScaleModerator: React.FC<Props> = ({ session }) => {
 
                   {/* Placed Item Card */}
                   {itemAfterSlot && (
-                    <div className="flex w-36 shrink-0 flex-col items-center justify-between rounded-2xl border-2 border-rose-500/40 bg-slate-950 p-3 text-center shadow-md">
+                    <div className="flex w-32 shrink-0 flex-col items-center justify-between rounded-2xl border-2 border-rose-500/40 bg-slate-950 p-2.5 text-center shadow-md sm:w-36">
                       <span className="text-[10px] font-bold uppercase text-slate-500">
                         Pos. {slotIndex + 1}
                       </span>
-                      {itemAfterMedia && itemAfterMedia.mediaType === 'image' ? (
-                        <img
-                          src={getMediaAssetUrl(itemAfterMedia.fileName)}
-                          alt={itemAfterSlot.label}
-                          className="my-1.5 h-16 w-16 rounded-xl object-contain"
-                        />
-                      ) : (
-                        <div className="my-1.5 flex h-12 w-12 items-center justify-center rounded-xl bg-slate-900 text-slate-600">
-                          <ImageIcon className="h-5 w-5" />
-                        </div>
-                      )}
-                      <p className="line-clamp-2 text-xs font-extrabold uppercase text-white">
+                      <div className="my-1.5 flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-slate-800 bg-slate-900">
+                        {itemAfterMedia && itemAfterMedia.mediaType === 'image' ? (
+                          <img
+                            src={getMediaAssetUrl(itemAfterMedia.fileName)}
+                            alt={itemAfterSlot.label}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <ImageIcon className="h-6 w-6 text-slate-600" />
+                        )}
+                      </div>
+                      <p className="w-full break-words text-xs font-extrabold uppercase leading-tight text-white [overflow-wrap:anywhere]">
                         {itemAfterSlot.label}
                       </p>
                       <span className="mt-1 rounded-lg bg-rose-500/20 px-2 py-0.5 text-xs font-black text-rose-300">
@@ -407,8 +458,8 @@ export const ScaleModerator: React.FC<Props> = ({ session }) => {
             </h3>
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4">
-            {session.remainingItems.map((it) => {
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(120px,1fr))] gap-2.5">
+            {getOrderedScaleRemainingItems(session).map((it) => {
               const isCurrent = currentItem?.id === it.id;
               const media = it.mediaId ? (session.mediaMap[it.mediaId] ?? null) : null;
               return (
@@ -431,18 +482,18 @@ export const ScaleModerator: React.FC<Props> = ({ session }) => {
                       : 'border-slate-800 bg-slate-950/80 hover:border-rose-500/50 hover:bg-slate-900'
                   }`}
                 >
-                  {media && media.mediaType === 'image' ? (
-                    <img
-                      src={getMediaAssetUrl(media.fileName)}
-                      alt={it.label}
-                      className="h-14 w-14 rounded-xl object-contain"
-                    />
-                  ) : (
-                    <div className="flex h-14 w-14 items-center justify-center rounded-xl bg-slate-900 text-slate-600">
-                      <ImageIcon className="h-6 w-6" />
-                    </div>
-                  )}
-                  <span className="mt-1.5 line-clamp-2 text-xs font-extrabold uppercase text-white">
+                  <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-slate-800 bg-slate-900">
+                    {media && media.mediaType === 'image' ? (
+                      <img
+                        src={getMediaAssetUrl(media.fileName)}
+                        alt={it.label}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <ImageIcon className="h-6 w-6 text-slate-600" />
+                    )}
+                  </div>
+                  <span className="mt-1.5 w-full break-words text-xs font-extrabold uppercase leading-tight text-white [overflow-wrap:anywhere]">
                     {it.label}
                   </span>
                   <span className="mt-0.5 text-[10px] font-semibold text-emerald-400/80">
@@ -478,12 +529,12 @@ export const ScaleModerator: React.FC<Props> = ({ session }) => {
 
           {currentItem && (
             <>
-              <div className="flex items-center justify-between rounded-2xl border border-slate-700 bg-slate-950 p-4">
-                <div>
+              <div className="flex items-center justify-between gap-3 rounded-2xl border border-slate-700 bg-slate-950 p-4">
+                <div className="min-w-0 flex-1">
                   <p className="text-[11px] font-bold uppercase text-slate-400">
                     Gewählte Option:
                   </p>
-                  <p className="mt-0.5 text-lg font-black uppercase text-white">
+                  <p className="mt-0.5 break-words text-lg font-black uppercase leading-tight text-white [overflow-wrap:anywhere]">
                     {currentItem.label}
                   </p>
                   <p className="mt-1 text-xs font-bold text-emerald-400">
@@ -494,16 +545,25 @@ export const ScaleModerator: React.FC<Props> = ({ session }) => {
                     {validSlots.map((idx) => `Slot #${idx + 1}`).join(', ')}
                   </p>
                 </div>
-                {itemMedia && (
-                  <div className="w-20 shrink-0">
-                    <StageMediaView
-                      asset={itemMedia}
-                      mutedByDefault={crowdOpen}
-                      autoPlay={false}
-                      maxHeightClass="max-h-20"
-                    />
-                  </div>
-                )}
+                {itemMedia &&
+                  (itemMedia.mediaType === 'image' ? (
+                    <div className="h-20 w-20 shrink-0 overflow-hidden rounded-xl border border-slate-800 bg-slate-900">
+                      <img
+                        src={getMediaAssetUrl(itemMedia.fileName)}
+                        alt={currentItem.label}
+                        className="h-full w-full object-cover"
+                      />
+                    </div>
+                  ) : (
+                    <div className="w-20 shrink-0">
+                      <StageMediaView
+                        asset={itemMedia}
+                        mutedByDefault={crowdOpen}
+                        autoPlay={false}
+                        maxHeightClass="max-h-20"
+                      />
+                    </div>
+                  ))}
               </div>
 
               {session.phase === 'PLACING' ? (
