@@ -342,5 +342,91 @@ describe('Höher oder Tiefer (Einordnen) Scale Engine', () => {
       expect(r2Ids).not.toEqual(['r2-1', 'r2-2', 'r2-3']);
     }
   });
+
+  it('rotates the starting player on each new scale and tracks turnCycle relative to the round starter', () => {
+    const makeItems = (prefix: string) => [
+      { id: `${prefix}-anchor`, label: 'Anchor', numericValue: 50, isStartingAnchor: true },
+      { id: `${prefix}-10`, label: 'Ten', numericValue: 10 },
+      { id: `${prefix}-20`, label: 'Twenty', numericValue: 20 },
+      { id: `${prefix}-80`, label: 'Eighty', numericValue: 80 },
+      { id: `${prefix}-90`, label: 'Ninety', numericValue: 90 }
+    ];
+
+    const multiRoundQuiz: ScaleQuizData = {
+      mode: 'scale',
+      settings: {
+        defaultLives: 1,
+        showPlacedValues: true,
+        turnTimerSeconds: 30,
+        randomizeCrowdOrder: false
+      },
+      rounds: [
+        { id: 'r0', title: 'Skala 1', topLabel: 'Hoch', bottomLabel: 'Tief', items: makeItems('r0') },
+        { id: 'r1', title: 'Skala 2', topLabel: 'Hoch', bottomLabel: 'Tief', items: makeItems('r1') },
+        { id: 'r2', title: 'Skala 3', topLabel: 'Hoch', bottomLabel: 'Tief', items: makeItems('r2') },
+        { id: 'r3', title: 'Skala 4', topLabel: 'Hoch', bottomLabel: 'Tief', items: makeItems('r3') }
+      ]
+    };
+
+    const players = [
+      { id: 'p1', name: 'Anna', color: '#38bdf8', avatar: '🦊' },
+      { id: 'p2', name: 'Ben', color: '#f472b6', avatar: '🐼' },
+      { id: 'p3', name: 'Clara', color: '#34d399', avatar: '🐸' }
+    ];
+
+    // Round 0 starts with player 0 (Anna)
+    let state = createScaleSession('s-rot', 'Rotation', multiRoundQuiz, {}, players, 1);
+    expect(state.roundIndex).toBe(0);
+    expect(state.activePlayerIndex).toBe(0);
+
+    // Round 1 rotates first guesser to player 1 (Ben)
+    state = startNextScaleRound(state);
+    expect(state.roundIndex).toBe(1);
+    expect(state.activePlayerIndex).toBe(1);
+    expect(state.turnCycle).toBe(1);
+    const pubR1 = toPublicGameState(state);
+    if (pubR1.mode === 'scale') {
+      expect(pubR1.activePlayerId).toBe('p2');
+    }
+
+    // Ben (index 1) guesses right -> advances to Clara (index 2), still cycle 1
+    state = selectScalePoolItem(state, 'r1-80');
+    state = selectScaleCandidateSlot(state, state.placedItems.length);
+    state = revealScalePlacement(state);
+    state = advanceScaleTurn(state);
+    expect(state.activePlayerIndex).toBe(2);
+    expect(state.turnCycle).toBe(1);
+
+    // Clara (index 2) guesses right -> wraps array to Anna (index 0), MUST still be cycle 1
+    state = selectScalePoolItem(state, 'r1-20');
+    state = selectScaleCandidateSlot(state, 0);
+    state = revealScalePlacement(state);
+    state = advanceScaleTurn(state);
+    expect(state.activePlayerIndex).toBe(0);
+    expect(state.turnCycle).toBe(1);
+
+    // Anna (index 0) guesses wrong and loses her last life in cycle 1; advancing completes cycle 1 -> Ben starts cycle 2
+    state = selectScalePoolItem(state, 'r1-10');
+    state = selectScaleCandidateSlot(state, state.placedItems.length);
+    state = revealScalePlacement(state);
+    expect(state.eliminationCycleByPlayerId['p1']).toBe(1);
+    state = advanceScaleTurn(state);
+    expect(state.activePlayerIndex).toBe(1);
+    expect(state.turnCycle).toBe(2);
+
+    // Round 2 rotates first guesser to player 2 (Clara), and timeout advances to Anna without prematurely bumping turnCycle
+    state = startNextScaleRound(state);
+    expect(state.roundIndex).toBe(2);
+    expect(state.activePlayerIndex).toBe(2);
+    expect(state.turnCycle).toBe(1);
+    state = passScaleTurnTimeout(state);
+    expect(state.activePlayerIndex).toBe(0);
+    expect(state.turnCycle).toBe(1);
+
+    // Round 3 wraps starter back to player 0 (Anna)
+    state = startNextScaleRound(state);
+    expect(state.roundIndex).toBe(3);
+    expect(state.activePlayerIndex).toBe(0);
+  });
 });
 

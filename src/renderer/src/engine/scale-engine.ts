@@ -361,16 +361,30 @@ export function computeScaleRoundAwards(
   });
 }
 
+function getScaleRoundStarterIndex(
+  roundIndex: number,
+  playerCount: number
+): number {
+  if (playerCount <= 0) return 0;
+  return ((roundIndex % playerCount) + playerCount) % playerCount;
+}
+
 function findNextAlivePlayerIndex(
   players: SessionPlayer[],
-  currentIndex: number
+  currentIndex: number,
+  starterIndex = 0
 ): { nextIndex: number; wrappedCycle: boolean } {
   const n = players.length;
   if (n === 0) return { nextIndex: 0, wrappedCycle: false };
 
+  const normalizedStarter = getScaleRoundStarterIndex(starterIndex, n);
+  // Measure cycle completion relative to the current round's starting seat so
+  // rotated rounds increment turnCycle only after wrapping past their starter.
+  const relativeCurrent = (currentIndex - normalizedStarter + n) % n;
+
   for (let offset = 1; offset <= n; offset++) {
     const candidate = (currentIndex + offset) % n;
-    const wrapped = currentIndex + offset >= n;
+    const wrapped = relativeCurrent + offset >= n;
     if (!players[candidate].eliminated && players[candidate].lives > 0) {
       return { nextIndex: candidate, wrappedCycle: wrapped };
     }
@@ -413,9 +427,14 @@ export function advanceScaleTurn(state: ScaleSessionState): ScaleSessionState {
   const noOneHasLifeLeft = aliveCount === 0;
 
   if (!scaleCompleted && !noOneHasLifeLeft) {
+    const starterIndex = getScaleRoundStarterIndex(
+      state.roundIndex,
+      state.players.length
+    );
     const { nextIndex, wrappedCycle } = findNextAlivePlayerIndex(
       state.players,
-      state.activePlayerIndex
+      state.activePlayerIndex,
+      starterIndex
     );
 
     const resetTimer = state.timer
@@ -528,9 +547,14 @@ export function passScaleTurnTimeout(
   }
 
   // Next alive player's turn
+  const starterIndex = getScaleRoundStarterIndex(
+    state.roundIndex,
+    players.length
+  );
   const { nextIndex, wrappedCycle } = findNextAlivePlayerIndex(
     players,
-    state.activePlayerIndex
+    state.activePlayerIndex,
+    starterIndex
   );
 
   const resetTimer = state.timer
@@ -595,7 +619,10 @@ export function startNextScaleRound(
     players: resetPlayers,
     roundIndex: nextRoundIndex,
     crowdItemOrder,
-    activePlayerIndex: 0,
+    activePlayerIndex: getScaleRoundStarterIndex(
+      nextRoundIndex,
+      resetPlayers.length
+    ),
     turnCycle: 1,
     turnsTakenInCycle: 0,
     eliminationCycleByPlayerId: {},

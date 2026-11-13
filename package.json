@@ -1,6 +1,6 @@
 {
   "name": "samils-quiz-games",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Lokale Desktop-Quizshow-App mit Moderator- & Publikums-Fenster (Jeopardy, Einordnen, Der Dümmste fliegt)",
   "main": "./out/main/index.js",
   "author": "Samil",
