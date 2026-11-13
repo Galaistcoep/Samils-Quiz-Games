@@ -113,6 +113,14 @@ export interface WeakestLinkRoundStat {
   votes: number;
 }
 
+export interface WeakestLinkAnsweredQuestionRecord {
+  questionId: string;
+  promptText: string;
+  answerText: string;
+  category?: string;
+  isCorrect: boolean;
+}
+
 export interface WeakestLinkTieBreakerState {
   tiedPlayerIds: string[];
   question: {
@@ -155,6 +163,8 @@ export interface WeakestLinkSessionState {
   showQuestionOnCrowd: boolean;
   answerRevealed: boolean;
   roundStats: Record<string, WeakestLinkRoundStat>;
+  roundAnswers: Record<string, WeakestLinkAnsweredQuestionRecord[]>;
+  votingInspectPlayerId: string | null;
   lastLifeLostPlayerId: string | null;
   tieBreaker: WeakestLinkTieBreakerState | null;
   final: WeakestLinkFinalState | null;
@@ -318,6 +328,8 @@ export interface PublicWeakestLinkState {
     | 'FINISHED';
   timer: TimerState | null;
   roundStats: Record<string, WeakestLinkRoundStat>;
+  roundAnswers: Record<string, WeakestLinkAnsweredQuestionRecord[]>;
+  votingInspectPlayerId: string | null;
   lastLifeLostPlayerId: string | null;
   tieBreaker: PublicWeakestLinkTieBreaker | null;
   final: PublicWeakestLinkFinalState | null;

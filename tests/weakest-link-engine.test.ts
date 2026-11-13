@@ -11,6 +11,8 @@ import {
   nextFinalRevealQuestion,
   revealWeakestLinkTieBreaker,
   setWeakestLinkTieBreakerGuess,
+  setWeakestLinkVotingInspectPlayer,
+  skipWeakestLinkQuestion,
   startFinalPlayer1,
   startFinalPlayer2,
   startNextWeakestLinkRound,
@@ -411,6 +413,176 @@ describe('Der Dümmste fliegt Engine', () => {
     expect(state.phase).toBe('FINAL');
     expect(askedQuestionIds).toHaveLength(117);
     expect(new Set(askedQuestionIds).size).toBe(117);
+  });
+
+  it('tracks per-round answered questions for voting inspection and projects them only during VOTING', () => {
+    const data: WeakestLinkQuizData = {
+      mode: 'weakest_link',
+      settings: {
+        defaultLives: 2,
+        roundDurationSeconds: 60,
+        shuffleQuestions: false,
+        questionsPerRoundPerPlayer: 2
+      },
+      questions: [
+        {
+          id: 'vq1',
+          promptText: 'Frage 1',
+          answerText: 'Antwort 1',
+          category: 'Geografie'
+        },
+        {
+          id: 'vq2-skip',
+          promptText: 'Übersprungene Frage',
+          answerText: 'Skip Antwort'
+        },
+        {
+          id: 'vq3',
+          promptText: 'Frage 3',
+          answerText: 'Antwort 3'
+        },
+        {
+          id: 'vq4',
+          promptText: 'Frage 4',
+          answerText: 'Antwort 4',
+          category: 'Musik'
+        },
+        {
+          id: 'vq5',
+          promptText: 'Frage 5',
+          answerText: 'Antwort 5'
+        },
+        {
+          id: 'vq6',
+          promptText: 'Frage 6',
+          answerText: 'Antwort 6'
+        },
+        {
+          id: 'vq7',
+          promptText: 'Frage 7',
+          answerText: 'Antwort 7'
+        }
+      ],
+      tieBreakers: [],
+      finalQuestions: []
+    };
+
+    let state = createWeakestLinkSession('wq-inspect', 'Inspect Quiz', data, {}, [
+      { id: 'p1', name: 'Alice', color: '#f00', avatar: '🦊' },
+      { id: 'p2', name: 'Bob', color: '#0f0', avatar: '🐼' },
+      { id: 'p3', name: 'Clara', color: '#00f', avatar: '🦉' }
+    ]);
+
+    expect(state.votingInspectPlayerId).toBeNull();
+    expect(state.roundAnswers).toEqual({ p1: [], p2: [], p3: [] });
+
+    // p1 answers vq1 correctly -> p2
+    state = answerWeakestLinkQuestion(state, true);
+    expect(state.activePlayerId).toBe('p2');
+
+    // While in QUESTIONING, public state does not leak roundAnswers or inspect target
+    state = setWeakestLinkVotingInspectPlayer(state, 'p1');
+    expect(state.votingInspectPlayerId).toBeNull();
+    const publicQuestioning = toPublicGameState(state);
+    expect(publicQuestioning.mode).toBe('weakest_link');
+    if (publicQuestioning.mode === 'weakest_link') {
+      expect(publicQuestioning.roundAnswers).toEqual({});
+      expect(publicQuestioning.votingInspectPlayerId).toBeNull();
+    }
+
+    // p2 skips vq2-skip -> not recorded as an answer, moves to vq3
+    state = skipWeakestLinkQuestion(state);
+    expect(state.roundAnswers.p2).toHaveLength(0);
+
+    // Finish round 1 across all 3 players (2 answers each -> triggers VOTING)
+    state = answerWeakestLinkQuestion(state, false); // p2: vq3 wrong -> p3
+    state = answerWeakestLinkQuestion(state, true); // p3: vq4 right -> p1
+    state = answerWeakestLinkQuestion(state, false); // p1: vq5 wrong -> p2
+    state = answerWeakestLinkQuestion(state, true); // p2: vq6 right -> p3
+    state = answerWeakestLinkQuestion(state, false); // p3: vq7 wrong -> VOTING
+
+    expect(state.phase).toBe('VOTING');
+    expect(state.votingInspectPlayerId).toBeNull();
+    expect(state.roundAnswers.p1).toEqual([
+      {
+        questionId: 'vq1',
+        promptText: 'Frage 1',
+        answerText: 'Antwort 1',
+        category: 'Geografie',
+        isCorrect: true
+      },
+      {
+        questionId: 'vq5',
+        promptText: 'Frage 5',
+        answerText: 'Antwort 5',
+        category: undefined,
+        isCorrect: false
+      }
+    ]);
+    expect(state.roundAnswers.p2).toEqual([
+      {
+        questionId: 'vq3',
+        promptText: 'Frage 3',
+        answerText: 'Antwort 3',
+        category: undefined,
+        isCorrect: false
+      },
+      {
+        questionId: 'vq6',
+        promptText: 'Frage 6',
+        answerText: 'Antwort 6',
+        category: undefined,
+        isCorrect: true
+      }
+    ]);
+    expect(state.roundAnswers.p3).toEqual([
+      {
+        questionId: 'vq4',
+        promptText: 'Frage 4',
+        answerText: 'Antwort 4',
+        category: 'Musik',
+        isCorrect: true
+      },
+      {
+        questionId: 'vq7',
+        promptText: 'Frage 7',
+        answerText: 'Antwort 7',
+        category: undefined,
+        isCorrect: false
+      }
+    ]);
+
+    // Selecting a player in VOTING updates both session and public state
+    state = setWeakestLinkVotingInspectPlayer(state, 'p1');
+    expect(state.votingInspectPlayerId).toBe('p1');
+    const publicVoting = toPublicGameState(state);
+    expect(publicVoting.mode).toBe('weakest_link');
+    if (publicVoting.mode === 'weakest_link') {
+      expect(publicVoting.votingInspectPlayerId).toBe('p1');
+      expect(publicVoting.roundAnswers.p1).toHaveLength(2);
+      expect(publicVoting.roundAnswers.p2).toHaveLength(2);
+      expect(publicVoting.roundAnswers.p3).toHaveLength(2);
+    }
+
+    // Clearing hides from Crowd
+    state = setWeakestLinkVotingInspectPlayer(state, null);
+    expect(state.votingInspectPlayerId).toBeNull();
+
+    // Deducting life clears votingInspectPlayerId; starting next round clears roundAnswers
+    state = setWeakestLinkVotingInspectPlayer(state, 'p2');
+    state = deductWeakestLinkLife(state, 'p2');
+    expect(state.phase).toBe('LIFE_LOST');
+    expect(state.votingInspectPlayerId).toBeNull();
+    const publicLifeLost = toPublicGameState(state);
+    if (publicLifeLost.mode === 'weakest_link') {
+      expect(publicLifeLost.roundAnswers).toEqual({});
+      expect(publicLifeLost.votingInspectPlayerId).toBeNull();
+    }
+
+    state = startNextWeakestLinkRound(state);
+    expect(state.phase).toBe('QUESTIONING');
+    expect(state.roundAnswers).toEqual({ p1: [], p2: [], p3: [] });
+    expect(state.votingInspectPlayerId).toBeNull();
   });
 });
 

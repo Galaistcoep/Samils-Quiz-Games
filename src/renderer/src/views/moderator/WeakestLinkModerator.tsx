@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowRight,
   Check,
@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import type { SessionPlayer, WeakestLinkSessionState } from '@shared/game-state';
 import { StageMediaView } from '../../components/media/StageMediaView';
+import { WeakestLinkRoundAnswerCard } from '../../components/WeakestLinkRoundAnswerCard';
 import {
   adjustWeakestLinkVote,
   answerFinalQuestion,
@@ -31,6 +32,7 @@ import {
   setWeakestLinkAnswerRevealed,
   setWeakestLinkShowQuestionOnCrowd,
   setWeakestLinkTieBreakerGuess,
+  setWeakestLinkVotingInspectPlayer,
   skipWeakestLinkQuestion,
   startFinalPlayer1,
   startFinalPlayer2,
@@ -50,12 +52,36 @@ export const WeakestLinkModerator: React.FC<Props> = ({ session }) => {
   const crowdOpen = useSessionStore((s) => s.crowdStatus.isOpen);
   const toggleTimerRunning = useSessionStore((s) => s.toggleTimerRunning);
   const resetTimer = useSessionStore((s) => s.resetTimer);
+  const [moderatorInspectPlayerId, setModeratorInspectPlayerId] = useState<
+    string | null
+  >(null);
+
+  useEffect(() => {
+    if (session.phase !== 'VOTING') {
+      setModeratorInspectPlayerId(null);
+    }
+  }, [session.phase, session.roundNumber]);
 
   // Rapid-fire keyboard shortcuts for Moderator
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
+      if (session.phase === 'VOTING' && e.key === 'Escape') {
+        if (moderatorInspectPlayerId || session.votingInspectPlayerId) {
+          e.preventDefault();
+          setModeratorInspectPlayerId(null);
+          updateSession(
+            (prev) =>
+              prev.mode === 'weakest_link'
+                ? setWeakestLinkVotingInspectPlayer(prev, null)
+                : prev,
+            { recordUndo: false }
+          );
+          return;
+        }
+      }
 
       if (session.phase === 'FINAL' && session.final) {
         if (
@@ -121,7 +147,13 @@ export const WeakestLinkModerator: React.FC<Props> = ({ session }) => {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [session.phase, session.final?.stage, updateSession]);
+  }, [
+    session.phase,
+    session.final?.stage,
+    session.votingInspectPlayerId,
+    moderatorInspectPlayerId,
+    updateSession
+  ]);
 
   const survivors = session.players.filter((p) => !p.eliminated && p.lives > 0);
   const activePlayer = session.players.find((p) => p.id === session.activePlayerId);
@@ -371,6 +403,74 @@ export const WeakestLinkModerator: React.FC<Props> = ({ session }) => {
     );
     const hasTie = tiedPlayerIds.length >= 2 && maxVotes > 0;
 
+    const resolvedInspectPlayerId =
+      moderatorInspectPlayerId ?? session.votingInspectPlayerId ?? null;
+    const inspectedPlayer = resolvedInspectPlayerId
+      ? (sortedSurvivors.find((sp) => sp.id === resolvedInspectPlayerId) ??
+        session.players.find((sp) => sp.id === resolvedInspectPlayerId) ??
+        null)
+      : null;
+    const inspectedRecords = inspectedPlayer
+      ? (session.roundAnswers?.[inspectedPlayer.id] ?? [])
+      : [];
+    const inspectedStat = inspectedPlayer
+      ? (session.roundStats[inspectedPlayer.id] ?? {
+          correct: 0,
+          wrong: 0,
+          votes: 0
+        })
+      : null;
+    const isInspectShownOnCrowd =
+      inspectedPlayer !== null &&
+      session.votingInspectPlayerId === inspectedPlayer.id;
+
+    const openVotingInspect = (
+      playerId: string,
+      showOnCrowd?: boolean
+    ): void => {
+      const shouldShowCrowd =
+        showOnCrowd ??
+        (inspectedPlayer === null
+          ? true
+          : session.votingInspectPlayerId !== null);
+      setModeratorInspectPlayerId(playerId);
+      if (shouldShowCrowd) {
+        updateSession(
+          (prev) =>
+            prev.mode === 'weakest_link'
+              ? setWeakestLinkVotingInspectPlayer(prev, playerId)
+              : prev,
+          { recordUndo: false }
+        );
+      }
+    };
+
+    const closeVotingInspect = (): void => {
+      setModeratorInspectPlayerId(null);
+      if (session.votingInspectPlayerId !== null) {
+        updateSession(
+          (prev) =>
+            prev.mode === 'weakest_link'
+              ? setWeakestLinkVotingInspectPlayer(prev, null)
+              : prev,
+          { recordUndo: false }
+        );
+      }
+    };
+
+    const toggleCrowdInspectVisibility = (playerId: string): void => {
+      updateSession(
+        (prev) =>
+          prev.mode === 'weakest_link'
+            ? setWeakestLinkVotingInspectPlayer(
+                prev,
+                prev.votingInspectPlayerId === playerId ? null : playerId
+              )
+            : prev,
+        { recordUndo: false }
+      );
+    };
+
     return (
       <div className="mx-auto max-w-4xl space-y-5">
         <div className="rounded-2xl border border-rose-500/40 bg-rose-950/20 p-5 text-center">
@@ -381,8 +481,9 @@ export const WeakestLinkModerator: React.FC<Props> = ({ session }) => {
             Wer hatte die schlechtesten Antworten?
           </h2>
           <p className="mt-1 text-xs text-slate-400">
-            Optional Stimmen mitzählen oder direkt beim gewählten Spieler ein
-            Leben abziehen:
+            Klicke auf einen Spielernamen, um seine Fragen &amp; Antworten dieser
+            Runde im Detail anzuzeigen. Optional Stimmen mitzählen oder direkt
+            ein Leben abziehen:
           </p>
         </div>
 
@@ -444,28 +545,50 @@ export const WeakestLinkModerator: React.FC<Props> = ({ session }) => {
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {sortedSurvivors.map((p) => {
             const st = session.roundStats[p.id] ?? { correct: 0, wrong: 0, votes: 0 };
+            const isInspected = inspectedPlayer?.id === p.id;
             return (
               <div
                 key={p.id}
-                className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-800 bg-slate-900/90 p-5"
+                className={`flex flex-col justify-between gap-4 rounded-2xl border bg-slate-900/90 p-5 transition ${
+                  isInspected
+                    ? 'border-indigo-400 ring-2 ring-indigo-500/30'
+                    : 'border-slate-800'
+                }`}
               >
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-3">
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => openVotingInspect(p.id)}
+                    title="Fragen & Antworten dieser Runde anzeigen"
+                    className="group -m-1.5 flex items-center gap-3 rounded-xl p-1.5 text-left transition hover:bg-slate-800/80"
+                  >
                     <span className="text-3xl">{p.avatar}</span>
                     <div>
-                      <p className="text-base font-extrabold text-white">{p.name}</p>
+                      <div className="flex items-center gap-2">
+                        <p className="text-base font-extrabold text-white underline-offset-4 group-hover:text-indigo-300 group-hover:underline">
+                          {p.name}
+                        </p>
+                        <span className="rounded-md bg-indigo-500/15 px-1.5 py-0.5 text-[10px] font-bold text-indigo-300 opacity-80 transition group-hover:bg-indigo-500/30 group-hover:opacity-100">
+                          Fragen
+                        </span>
+                      </div>
                       <p className="text-xs text-rose-400">
                         {'❤️'.repeat(p.lives)} ({p.lives} Leben)
                       </p>
                     </div>
-                  </div>
+                  </button>
 
-                  <div className="text-right">
+                  <button
+                    type="button"
+                    onClick={() => openVotingInspect(p.id)}
+                    title="Fragen & Antworten dieser Runde anzeigen"
+                    className="-m-1.5 rounded-xl p-1.5 text-right transition hover:bg-slate-800/80"
+                  >
                     <p className="text-base font-black text-rose-400">
                       ❌ {st.wrong} falsch
                     </p>
                     <p className="text-xs text-emerald-400">✓ {st.correct} richtig</p>
-                  </div>
+                  </button>
                 </div>
 
                 <div className="flex items-center justify-between border-t border-slate-800 pt-3">
@@ -525,6 +648,132 @@ export const WeakestLinkModerator: React.FC<Props> = ({ session }) => {
             );
           })}
         </div>
+
+        {inspectedPlayer && inspectedStat && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Rundenantworten von ${inspectedPlayer.name}`}
+            onClick={closeVotingInspect}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="flex w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-950/60 px-5 py-4">
+                <div className="flex items-center gap-3">
+                  <span className="text-3xl">{inspectedPlayer.avatar}</span>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-lg font-extrabold text-white">
+                        {inspectedPlayer.name}
+                      </h3>
+                      <span className="rounded-full bg-slate-800 px-2 py-0.5 text-[11px] font-bold text-slate-300">
+                        Runde {session.roundNumber}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-400">
+                      <span className="font-bold text-emerald-400">
+                        ✓ {inspectedStat.correct} richtig
+                      </span>
+                      {' · '}
+                      <span className="font-bold text-rose-400">
+                        ✗ {inspectedStat.wrong} falsch
+                      </span>
+                      {' · '}
+                      <span>{'❤️'.repeat(inspectedPlayer.lives)}</span>
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      toggleCrowdInspectVisibility(inspectedPlayer.id)
+                    }
+                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
+                      isInspectShownOnCrowd
+                        ? 'border-emerald-500/50 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30'
+                        : 'border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white'
+                    }`}
+                  >
+                    {isInspectShownOnCrowd ? (
+                      <>
+                        <Eye className="h-3.5 w-3.5" />
+                        Auf Publikum-Screen
+                      </>
+                    ) : (
+                      <>
+                        <EyeOff className="h-3.5 w-3.5" />
+                        Im Publikum zeigen
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={closeVotingInspect}
+                    aria-label="Popup schließen"
+                    className="rounded-xl border border-slate-700 bg-slate-800 p-1.5 text-slate-300 transition hover:bg-slate-700 hover:text-white"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+
+              {sortedSurvivors.length > 1 && (
+                <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-800/80 bg-slate-900/90 px-5 py-2.5">
+                  {sortedSurvivors.map((sp) => {
+                    const sStat = session.roundStats[sp.id] ?? {
+                      correct: 0,
+                      wrong: 0,
+                      votes: 0
+                    };
+                    const active = sp.id === inspectedPlayer.id;
+                    return (
+                      <button
+                        key={sp.id}
+                        type="button"
+                        onClick={() => openVotingInspect(sp.id)}
+                        className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-bold transition ${
+                          active
+                            ? 'border-indigo-400 bg-indigo-500/25 text-white'
+                            : 'border-slate-800 bg-slate-950/60 text-slate-300 hover:border-slate-700 hover:text-white'
+                        }`}
+                      >
+                        <span>{sp.avatar}</span>
+                        <span>{sp.name}</span>
+                        <span className="text-[10px] text-rose-400">
+                          {sStat.wrong}✗
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="max-h-[60vh] space-y-2.5 overflow-y-auto p-5">
+                {inspectedRecords.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-800 bg-slate-950/50 py-8 text-center text-sm text-slate-400">
+                    In dieser Runde wurden für {inspectedPlayer.name} noch keine
+                    beantworteten Fragen erfasst.
+                  </div>
+                ) : (
+                  inspectedRecords.map((rec, idx) => (
+                    <WeakestLinkRoundAnswerCard
+                      key={`${rec.questionId}-${idx}`}
+                      record={rec}
+                      index={idx}
+                      density="comfortable"
+                    />
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -843,7 +1092,7 @@ export const WeakestLinkModerator: React.FC<Props> = ({ session }) => {
       const winner = session.players.find((p) => p.id === fn.winnerPlayerId);
 
       return (
-        <div className="mx-auto max-w-4xl space-y-6">
+        <div className="mx-auto max-w-5xl space-y-5">
           {/* Header & Score comparison */}
           <div className="rounded-3xl border-2 border-indigo-500/40 bg-indigo-950/20 p-6 text-center shadow-2xl">
             <span className="inline-block rounded-xl bg-indigo-500/20 px-4 py-1.5 text-xs font-black uppercase tracking-widest text-indigo-300">
@@ -960,55 +1209,63 @@ export const WeakestLinkModerator: React.FC<Props> = ({ session }) => {
           )}
 
           {/* List of revealed questions */}
-          <div className="space-y-3">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             {fn.questions.slice(0, revealedCount).map((q, idx) => {
-              const p1Ans = fn.player1Answers[q.id];
-              const p2Ans = fn.player2Answers[q.id];
+              const playerResults = [
+                {
+                  key: 'p1',
+                  name: p1?.name ?? 'Spieler 1',
+                  correct: Boolean(fn.player1Answers[q.id])
+                },
+                {
+                  key: 'p2',
+                  name: p2?.name ?? 'Spieler 2',
+                  correct: Boolean(fn.player2Answers[q.id])
+                }
+              ];
 
               return (
                 <div
                   key={q.id}
-                  className="rounded-2xl border border-slate-800 bg-slate-900/90 p-4 space-y-3"
+                  className="flex min-w-0 flex-col justify-between gap-2.5 rounded-2xl border border-slate-800 bg-slate-900/90 p-4"
                 >
-                  <div className="flex items-center justify-between">
-                    <span className="rounded-lg bg-slate-800 px-2 py-0.5 text-xs font-bold text-slate-300">
-                      Frage {idx + 1}
-                    </span>
-                    {q.category && (
-                      <span className="text-xs font-semibold text-indigo-300">
-                        {q.category}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="shrink-0 rounded-lg bg-slate-800 px-2 py-0.5 text-xs font-bold text-slate-300">
+                        Frage {idx + 1}
                       </span>
-                    )}
-                  </div>
-                  <p className="text-base font-extrabold text-white">
-                    {q.promptText}
-                  </p>
-                  <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/20 px-3 py-1.5 text-xs font-bold text-emerald-300">
-                    Antwort: {q.answerText}
+                      {q.category && (
+                        <span className="min-w-0 truncate text-xs font-semibold text-indigo-300">
+                          {q.category}
+                        </span>
+                      )}
+                    </div>
+                    <p className="break-words text-base font-extrabold text-white [overflow-wrap:anywhere]">
+                      {q.promptText}
+                    </p>
+                    <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/20 px-3 py-1.5 text-xs font-bold text-emerald-300">
+                      <span className="break-words [overflow-wrap:anywhere]">
+                        Antwort: {q.answerText}
+                      </span>
+                    </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3 pt-1">
-                    <div
-                      className={`flex items-center justify-between rounded-xl px-3 py-2 text-xs font-bold ${
-                        p1Ans
-                          ? 'bg-emerald-950/60 text-emerald-300 border border-emerald-500/40'
-                          : 'bg-rose-950/60 text-rose-300 border border-rose-500/40'
-                      }`}
-                    >
-                      <span>{p1?.name}</span>
-                      <span>{p1Ans ? '✓ Richtig' : '✗ Falsch'}</span>
-                    </div>
-
-                    <div
-                      className={`flex items-center justify-between rounded-xl px-3 py-2 text-xs font-bold ${
-                        p2Ans
-                          ? 'bg-emerald-950/60 text-emerald-300 border border-emerald-500/40'
-                          : 'bg-rose-950/60 text-rose-300 border border-rose-500/40'
-                      }`}
-                    >
-                      <span>{p2?.name}</span>
-                      <span>{p2Ans ? '✓ Richtig' : '✗ Falsch'}</span>
-                    </div>
+                  <div className="grid grid-cols-2 gap-2.5 pt-1">
+                    {playerResults.map((res) => (
+                      <div
+                        key={res.key}
+                        className={`flex min-w-0 items-center justify-between gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold ${
+                          res.correct
+                            ? 'border-emerald-500/40 bg-emerald-950/60 text-emerald-300'
+                            : 'border-rose-500/40 bg-rose-950/60 text-rose-300'
+                        }`}
+                      >
+                        <span className="min-w-0 truncate">{res.name}</span>
+                        <span className="shrink-0">
+                          {res.correct ? '✓ Richtig' : '✗ Falsch'}
+                        </span>
+                      </div>
+                    ))}
                   </div>
                 </div>
               );

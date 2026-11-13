@@ -165,6 +165,9 @@ export function toPublicGameState(session: FullGameSession): PublicGameState {
     phase: session.phase,
     timer: session.timer,
     roundStats: session.roundStats,
+    roundAnswers: session.phase === 'VOTING' ? (session.roundAnswers ?? {}) : {},
+    votingInspectPlayerId:
+      session.phase === 'VOTING' ? (session.votingInspectPlayerId ?? null) : null,
     lastLifeLostPlayerId: session.lastLifeLostPlayerId,
     tieBreaker: session.tieBreaker
       ? {

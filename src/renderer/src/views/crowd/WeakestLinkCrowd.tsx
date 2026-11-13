@@ -1,10 +1,16 @@
-import React from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { X } from 'lucide-react';
 import { motion } from 'motion/react';
 import type {
   CrowdMediaCommand,
   PublicWeakestLinkState
 } from '@shared/game-state';
 import { StageMediaView } from '../../components/media/StageMediaView';
+import {
+  WeakestLinkRoundAnswerCard,
+  type WeakestLinkRoundAnswerCardDensity
+} from '../../components/WeakestLinkRoundAnswerCard';
+import { computeWeakestLinkFinalRevealLayout } from '../../engine/weakest-link-final-layout';
 
 interface Props {
   state: PublicWeakestLinkState;
@@ -20,15 +26,264 @@ export const WeakestLinkCrowd: React.FC<Props> = ({ state, incomingCommand }) =>
   const targetPerPlayer = state.questionsPerRoundPerPlayer ?? 3;
   const activeQNum = Math.min(targetPerPlayer, activeAnswered + 1);
 
+  const isFinalReveal =
+    state.phase === 'FINAL' && state.final?.stage === 'REVEAL';
+  const fnFinal = state.phase === 'FINAL' ? state.final : null;
+  const finalP1 = fnFinal
+    ? state.players.find((p) => p.id === fnFinal.player1Id)
+    : undefined;
+  const finalP2 = fnFinal
+    ? state.players.find((p) => p.id === fnFinal.player2Id)
+    : undefined;
+  const revealedQuestions = useMemo(
+    () => (isFinalReveal && fnFinal ? fnFinal.revealedQuestions : []),
+    [isFinalReveal, fnFinal]
+  );
+
+  const revealGridAreaRef = useRef<HTMLDivElement | null>(null);
+  const revealGridContentRef = useRef<HTMLDivElement | null>(null);
+  const [revealBounds, setRevealBounds] = useState<{
+    width: number;
+    height: number;
+  }>(() => ({
+    width:
+      typeof window !== 'undefined'
+        ? Math.max(320, window.innerWidth - 48)
+        : 1200,
+    height:
+      typeof window !== 'undefined'
+        ? Math.max(200, window.innerHeight - 190)
+        : 500
+  }));
+
+  useLayoutEffect(() => {
+    if (!isFinalReveal) return;
+
+    const updateBounds = () => {
+      const el = revealGridAreaRef.current;
+      if (!el) return;
+      const nextW = el.clientWidth;
+      const nextH = el.clientHeight;
+      if (nextW <= 0 || nextH <= 0) return;
+
+      setRevealBounds((prev) =>
+        prev.width === nextW && prev.height === nextH
+          ? prev
+          : { width: nextW, height: nextH }
+      );
+    };
+
+    updateBounds();
+    const observer = new ResizeObserver(updateBounds);
+    if (revealGridAreaRef.current) observer.observe(revealGridAreaRef.current);
+    window.addEventListener('resize', updateBounds);
+
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', updateBounds);
+    };
+  }, [isFinalReveal]);
+
+  const revealSignature = useMemo(
+    () =>
+      `${revealBounds.width}x${revealBounds.height}:${finalP1?.name ?? ''}:${finalP2?.name ?? ''}:${revealedQuestions
+        .map((q) => `${q.id}:${q.promptText.length}:${q.answerText.length}`)
+        .join('|')}`,
+    [
+      revealBounds.width,
+      revealBounds.height,
+      finalP1?.name,
+      finalP2?.name,
+      revealedQuestions
+    ]
+  );
+
+  const [fitState, setFitState] = useState<{ signature: string; step: number }>(
+    { signature: '', step: 0 }
+  );
+  const effectiveFitStep =
+    fitState.signature === revealSignature ? fitState.step : 0;
+
+  const revealLayout = useMemo(
+    () =>
+      computeWeakestLinkFinalRevealLayout({
+        containerWidth: revealBounds.width,
+        containerHeight: revealBounds.height,
+        questions: revealedQuestions,
+        player1Name: finalP1?.name,
+        player2Name: finalP2?.name,
+        tightnessLevel: effectiveFitStep
+      }),
+    [
+      revealBounds.width,
+      revealBounds.height,
+      revealedQuestions,
+      finalP1?.name,
+      finalP2?.name,
+      effectiveFitStep
+    ]
+  );
+
+  useLayoutEffect(() => {
+    if (!isFinalReveal) return;
+    const areaEl = revealGridAreaRef.current;
+    const contentEl = revealGridContentRef.current;
+    if (!areaEl || !contentEl) return;
+
+    let hasOverflow =
+      contentEl.scrollHeight > areaEl.clientHeight + 2 ||
+      contentEl.scrollWidth > areaEl.clientWidth + 2;
+
+    if (!hasOverflow) {
+      const cards = contentEl.querySelectorAll<HTMLElement>(
+        '[data-final-reveal-card="true"], [data-final-reveal-card-body="true"]'
+      );
+      for (const el of cards) {
+        if (
+          el.scrollHeight > el.clientHeight + 2 ||
+          el.scrollWidth > el.clientWidth + 2
+        ) {
+          hasOverflow = true;
+          break;
+        }
+      }
+    }
+
+    if (hasOverflow && effectiveFitStep < 8) {
+      setFitState({ signature: revealSignature, step: effectiveFitStep + 1 });
+    }
+  }, [isFinalReveal, revealLayout, revealSignature, effectiveFitStep]);
+
+  const [localVotingInspectId, setLocalVotingInspectId] = useState<string | null>(
+    null
+  );
+  useEffect(() => {
+    setLocalVotingInspectId(null);
+  }, [state.phase, state.roundNumber, state.votingInspectPlayerId]);
+
+  const activeVotingInspectId =
+    state.phase === 'VOTING'
+      ? (state.votingInspectPlayerId ?? localVotingInspectId)
+      : null;
+  const inspectedVotingPlayer = activeVotingInspectId
+    ? (state.players.find((p) => p.id === activeVotingInspectId) ?? null)
+    : null;
+  const inspectedVotingRecords = useMemo(
+    () =>
+      inspectedVotingPlayer
+        ? (state.roundAnswers?.[inspectedVotingPlayer.id] ?? [])
+        : [],
+    [inspectedVotingPlayer, state.roundAnswers]
+  );
+
+  const votingPopupBodyRef = useRef<HTMLDivElement | null>(null);
+  const votingInspectSignature = useMemo(
+    () =>
+      `${inspectedVotingPlayer?.id ?? ''}:${inspectedVotingRecords
+        .map((r) => `${r.questionId}:${r.promptText.length}:${r.answerText.length}`)
+        .join('|')}`,
+    [inspectedVotingPlayer?.id, inspectedVotingRecords]
+  );
+  const [votingFitState, setVotingFitState] = useState<{
+    signature: string;
+    step: number;
+  }>({ signature: '', step: 0 });
+  const effectiveVotingFitStep =
+    votingFitState.signature === votingInspectSignature
+      ? votingFitState.step
+      : 0;
+
+  const votingPopupLayout = useMemo(() => {
+    const count = inspectedVotingRecords.length;
+    const baseCols = count <= 3 ? 1 : count <= 6 ? 2 : count <= 12 ? 3 : 4;
+    const cols =
+      effectiveVotingFitStep === 0
+        ? baseCols
+        : effectiveVotingFitStep === 1
+          ? Math.min(4, Math.max(2, baseCols, count <= 1 ? 1 : 2))
+          : effectiveVotingFitStep === 2
+            ? Math.min(4, Math.max(3, baseCols, Math.min(count, 3)))
+            : count >= 4
+              ? 4
+              : Math.max(1, Math.min(3, count));
+
+    const maxWidthClass =
+      cols === 1
+        ? 'max-w-2xl'
+        : cols === 2
+          ? 'max-w-4xl'
+          : cols === 3
+            ? 'max-w-6xl'
+            : 'max-w-[95vw]';
+
+    const gridColsClass =
+      cols === 1
+        ? 'grid-cols-1'
+        : cols === 2
+          ? 'grid-cols-2'
+          : cols === 3
+            ? 'grid-cols-3'
+            : 'grid-cols-4';
+
+    const density: WeakestLinkRoundAnswerCardDensity =
+      effectiveVotingFitStep >= 3 || count >= 13
+        ? 'dense'
+        : effectiveVotingFitStep >= 1 || count >= 7
+          ? 'compact'
+          : 'comfortable';
+
+    const clampLines = effectiveVotingFitStep >= 4 ? 2 : null;
+    return { maxWidthClass, gridColsClass, density, clampLines };
+  }, [inspectedVotingRecords.length, effectiveVotingFitStep]);
+
+  useLayoutEffect(() => {
+    if (!inspectedVotingPlayer || inspectedVotingRecords.length === 0) return;
+    const el = votingPopupBodyRef.current;
+    if (!el) return;
+
+    if (
+      (el.scrollHeight > el.clientHeight + 2 ||
+        el.scrollWidth > el.clientWidth + 2) &&
+      effectiveVotingFitStep < 4
+    ) {
+      setVotingFitState({
+        signature: votingInspectSignature,
+        step: effectiveVotingFitStep + 1
+      });
+    }
+  }, [
+    inspectedVotingPlayer,
+    inspectedVotingRecords.length,
+    votingPopupLayout,
+    votingInspectSignature,
+    effectiveVotingFitStep
+  ]);
+
   return (
-    <div className="flex h-full flex-col justify-between gap-6 p-7">
+    <div
+      className={`flex h-full flex-col justify-between ${
+        isFinalReveal
+          ? 'gap-2.5 overflow-hidden p-4 sm:gap-3.5 sm:p-5'
+          : 'gap-6 p-7'
+      }`}
+    >
       {/* Top Round & Timer Banner */}
-      <div className="flex items-center justify-between mx-auto w-full max-w-6xl">
-        <span className="rounded-xl bg-rose-500/20 px-4 py-1.5 text-sm font-black uppercase tracking-widest text-rose-300">
+      <div
+        className={`mx-auto flex w-full shrink-0 items-center justify-between gap-3 ${
+          isFinalReveal ? 'max-w-[1760px]' : 'max-w-6xl'
+        }`}
+      >
+        <span className="rounded-xl bg-rose-500/20 px-4 py-1.5 text-xs font-black uppercase tracking-widest text-rose-300 sm:text-sm">
           {state.phase === 'FINAL'
             ? 'Der Dümmste fliegt • 1-GEGEN-1 FINALE'
             : `Der Dümmste fliegt • Runde ${state.roundNumber}`}
         </span>
+
+        {isFinalReveal && fnFinal && (
+          <span className="rounded-xl border border-amber-400/30 bg-amber-500/15 px-3.5 py-1 text-xs font-black uppercase tracking-wider text-amber-300 sm:px-4 sm:py-1.5 sm:text-sm">
+            Frage {fnFinal.revealedQuestions.length} von {fnFinal.totalQuestions} aufgedeckt
+          </span>
+        )}
 
         {state.timer && state.phase === 'QUESTIONING' && (
           <span
@@ -44,7 +299,13 @@ export const WeakestLinkCrowd: React.FC<Props> = ({ state, incomingCommand }) =>
       </div>
 
       {/* Center Stage */}
-      <div className="flex flex-1 items-center justify-center">
+      <div
+        className={
+          isFinalReveal
+            ? 'mx-auto flex min-h-0 w-full max-w-[1760px] flex-1 flex-col overflow-hidden'
+            : 'flex min-h-0 flex-1 items-center justify-center'
+        }
+      >
         {state.phase === 'FINAL' && state.final ? (
           (() => {
             const fn = state.final;
@@ -195,131 +456,287 @@ export const WeakestLinkCrowd: React.FC<Props> = ({ state, incomingCommand }) =>
 
             if (fn.stage === 'REVEAL') {
               const allRevealed = fn.revealIndex >= fn.totalQuestions - 1;
+              const remainingCount = Math.max(
+                0,
+                fn.totalQuestions - fn.revealedQuestions.length
+              );
+
+              const revealRows: Array<
+                Array<{
+                  q: (typeof fn.revealedQuestions)[number];
+                  idx: number;
+                }>
+              > = [];
+              for (let r = 0; r < revealLayout.rows; r += 1) {
+                const start = r * revealLayout.columns;
+                const slice = fn.revealedQuestions
+                  .slice(start, start + revealLayout.columns)
+                  .map((q, offset) => ({ q, idx: start + offset }));
+                if (slice.length > 0) {
+                  revealRows.push(slice);
+                }
+              }
+
+              const renderScoreCard = (
+                player: typeof p1,
+                score: number,
+                fallbackColor: string
+              ) => {
+                const isWinner = allRevealed && Boolean(player && winner?.id === player.id);
+                return (
+                  <div
+                    style={{ borderColor: player?.color ?? fallbackColor }}
+                    className={`col-span-4 flex min-w-0 items-center justify-between gap-2 rounded-2xl border-2 px-3 py-2 shadow-xl transition sm:px-5 sm:py-2.5 ${
+                      isWinner
+                        ? 'bg-amber-950/50 ring-2 ring-amber-400/50'
+                        : 'bg-slate-900/90'
+                    }`}
+                  >
+                    <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+                      <span className="shrink-0 text-2xl sm:text-4xl">
+                        {player?.avatar ?? '👤'}
+                      </span>
+                      <div className="min-w-0 text-left">
+                        <h3 className="truncate text-sm font-black text-white sm:text-xl">
+                          {player?.name}
+                        </h3>
+                        {isWinner && (
+                          <span className="mt-0.5 inline-block rounded-md bg-amber-500/25 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-amber-300 sm:text-xs">
+                            👑 Sieger
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="shrink-0 text-right text-xl font-black text-emerald-400 sm:text-3xl">
+                      {score}{' '}
+                      <span className="text-xs font-bold text-slate-400 sm:text-base">
+                        / {fn.revealedQuestions.length}
+                      </span>
+                    </div>
+                  </div>
+                );
+              };
 
               return (
                 <motion.div
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
-                  className="w-full max-w-5xl space-y-6 text-center"
+                  className="flex h-full min-h-0 w-full flex-col gap-2.5 text-center sm:gap-3.5"
                 >
-                  <div>
-                    <span className="inline-block rounded-2xl bg-amber-500/20 px-6 py-1.5 text-xs font-black uppercase tracking-[0.25em] text-amber-300">
-                      🏆 FINALE AUFLÖSUNG 🏆
-                    </span>
-                    <h1 className="mt-2 text-3xl font-black text-white lg:text-5xl">
-                      Frage für Frage: Wer holt den Sieg?
-                    </h1>
-                  </div>
-
-                  {/* Grand Winner Announcement when complete */}
-                  {allRevealed && winner && (
-                    <motion.div
-                      initial={{ scale: 0.85, opacity: 0 }}
-                      animate={{ scale: 1, opacity: 1 }}
-                      className="mx-auto max-w-2xl rounded-3xl border-4 border-amber-400 bg-amber-950/70 p-6 shadow-2xl ring-4 ring-amber-400/30"
-                    >
-                      <div className="text-6xl">👑</div>
-                      <h2 className="mt-2 text-4xl font-black text-white">
-                        {winner.name} GEWINNT DAS MATCH!
-                      </h2>
-                      <p className="mt-1 text-base font-bold text-amber-300">
-                        Der Sieger von &quot;Der Dümmste fliegt&quot;!
-                      </p>
-                    </motion.div>
-                  )}
-
-                  {/* Scoreboard */}
-                  <div className="grid grid-cols-2 gap-6">
-                    <div
-                      style={{ borderColor: p1?.color ?? '#f43f5e' }}
-                      className={`rounded-3xl border-2 p-5 shadow-xl transition ${
-                        allRevealed && winner?.id === p1?.id
-                          ? 'bg-amber-950/40 ring-4 ring-amber-400/40'
-                          : 'bg-slate-900/90'
-                      }`}
-                    >
-                      <div className="text-5xl">{p1?.avatar ?? '👤'}</div>
-                      <h3 className="mt-2 text-2xl font-black text-white">{p1?.name}</h3>
-                      <div className="mt-2 text-4xl font-black text-emerald-400">
-                        {fn.player1Score}{' '}
-                        <span className="text-lg font-bold text-slate-400">
-                          / {fn.revealedQuestions.length}
-                        </span>
-                      </div>
-                    </div>
+                  {/* Unified Scoreboard & Finale Result Header */}
+                  <div className="grid w-full shrink-0 grid-cols-12 items-stretch gap-2.5 sm:gap-4">
+                    {renderScoreCard(p1, fn.player1Score, '#f43f5e')}
 
                     <div
-                      style={{ borderColor: p2?.color ?? '#3b82f6' }}
-                      className={`rounded-3xl border-2 p-5 shadow-xl transition ${
-                        allRevealed && winner?.id === p2?.id
-                          ? 'bg-amber-950/40 ring-4 ring-amber-400/40'
-                          : 'bg-slate-900/90'
+                      className={`col-span-4 flex min-w-0 flex-col items-center justify-center rounded-2xl border-2 px-3 py-2 text-center shadow-xl transition sm:px-4 sm:py-2.5 ${
+                        allRevealed && winner
+                          ? 'border-amber-400 bg-amber-950/70 ring-2 ring-amber-400/30'
+                          : allRevealed
+                            ? 'border-amber-400/70 bg-amber-950/40'
+                            : 'border-slate-700/80 bg-slate-900/90'
                       }`}
                     >
-                      <div className="text-5xl">{p2?.avatar ?? '👤'}</div>
-                      <h3 className="mt-2 text-2xl font-black text-white">{p2?.name}</h3>
-                      <div className="mt-2 text-4xl font-black text-emerald-400">
-                        {fn.player2Score}{' '}
-                        <span className="text-lg font-bold text-slate-400">
-                          / {fn.revealedQuestions.length}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* List of revealed questions */}
-                  <div className="space-y-3 text-left">
-                    {fn.revealedQuestions.map((q, idx) => (
-                      <motion.div
-                        key={q.id}
-                        initial={{ y: 10, opacity: 0 }}
-                        animate={{ y: 0, opacity: 1 }}
-                        className="rounded-2xl border border-slate-700 bg-slate-900/95 p-5 shadow-lg space-y-3"
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="rounded-lg bg-slate-800 px-3 py-1 text-xs font-bold text-slate-300">
-                            Frage {idx + 1}
+                      {allRevealed && winner ? (
+                        <>
+                          <span className="inline-block rounded-lg bg-amber-500/25 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-[0.2em] text-amber-300 sm:text-xs">
+                            👑 ENDERGEBNIS 👑
                           </span>
-                          {q.category && (
-                            <span className="text-xs font-bold text-indigo-300">
-                              {q.category}
-                            </span>
-                          )}
-                        </div>
+                          <h1 className="mt-0.5 flex max-w-full items-center justify-center gap-1 text-sm font-black text-white sm:text-xl">
+                            <span className="min-w-0 truncate">{winner.name}</span>
+                            <span className="shrink-0">GEWINNT!</span>
+                          </h1>
+                          <p className="max-w-full truncate text-[11px] font-bold text-amber-200/90 sm:text-xs">
+                            Der Sieger von &quot;Der Dümmste fliegt&quot;!
+                          </p>
+                        </>
+                      ) : allRevealed ? (
+                        <>
+                          <span className="inline-block rounded-lg bg-amber-500/25 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-[0.2em] text-amber-300 sm:text-xs">
+                            ⚖️ ENDERGEBNIS ⚖️
+                          </span>
+                          <h1 className="mt-0.5 max-w-full truncate text-sm font-black text-white sm:text-xl">
+                            UNENTSCHIEDEN ({fn.player1Score} : {fn.player2Score})
+                          </h1>
+                          <p className="max-w-full truncate text-[11px] font-bold text-amber-200/90 sm:text-xs">
+                            Stichfrage entscheidet über den Sieg!
+                          </p>
+                        </>
+                      ) : (
+                        <>
+                          <span className="inline-block rounded-lg bg-amber-500/20 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-[0.2em] text-amber-300 sm:text-xs">
+                            🏆 FINALE AUFLÖSUNG 🏆
+                          </span>
+                          <h1 className="mt-0.5 max-w-full truncate text-sm font-black text-white sm:text-xl">
+                            Wer holt den Sieg?
+                          </h1>
+                          <p className="max-w-full truncate text-[11px] font-bold text-slate-400 sm:text-xs">
+                            Noch {remainingCount}{' '}
+                            {remainingCount === 1 ? 'Frage' : 'Fragen'} offen
+                          </p>
+                        </>
+                      )}
+                    </div>
 
-                        <p className="text-xl font-black text-white">
-                          {q.promptText}
-                        </p>
+                    {renderScoreCard(p2, fn.player2Score, '#3b82f6')}
+                  </div>
 
-                        <div className="rounded-xl border border-emerald-500/40 bg-emerald-950/30 px-3.5 py-2 text-sm font-bold text-emerald-300">
-                          💡 Richtige Antwort: <span className="font-black text-white">{q.answerText}</span>
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-4 pt-1">
+                  {/* Responsive Multi-Column Grid of All Revealed Questions & Answers */}
+                  <div
+                    ref={revealGridAreaRef}
+                    className="flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden"
+                  >
+                    <div
+                      ref={revealGridContentRef}
+                      className="flex w-full flex-col items-center justify-center"
+                      style={{ gap: `${revealLayout.gapY}px` }}
+                    >
+                      {revealRows.map((rowItems, rowIdx) => {
+                        const rowMaxHeight =
+                          revealLayout.rowMaxHeights[rowIdx] ??
+                          revealLayout.rowHeight;
+                        return (
                           <div
-                            className={`flex items-center justify-between rounded-xl px-4 py-2.5 text-sm font-bold ${
-                              q.player1Correct
-                                ? 'bg-emerald-950/60 text-emerald-300 border border-emerald-500/40'
-                                : 'bg-rose-950/60 text-rose-300 border border-rose-500/40'
-                            }`}
+                            key={`reveal-row-${rowIdx}`}
+                            className="flex w-full items-stretch justify-center"
+                            style={{ gap: `${revealLayout.gapX}px` }}
                           >
-                            <span>{p1?.name}</span>
-                            <span className="font-black">{q.player1Correct ? '✓ Richtig' : '✗ Falsch'}</span>
-                          </div>
+                            {rowItems.map(({ q, idx }) => {
+                              const playerResults = [
+                                {
+                                  key: 'p1',
+                                  name: p1?.name ?? 'Spieler 1',
+                                  correct: q.player1Correct
+                                },
+                                {
+                                  key: 'p2',
+                                  name: p2?.name ?? 'Spieler 2',
+                                  correct: q.player2Correct
+                                }
+                              ];
 
-                          <div
-                            className={`flex items-center justify-between rounded-xl px-4 py-2.5 text-sm font-bold ${
-                              q.player2Correct
-                                ? 'bg-emerald-950/60 text-emerald-300 border border-emerald-500/40'
-                                : 'bg-rose-950/60 text-rose-300 border border-rose-500/40'
-                            }`}
-                          >
-                            <span>{p2?.name}</span>
-                            <span className="font-black">{q.player2Correct ? '✓ Richtig' : '✗ Falsch'}</span>
+                              return (
+                                <motion.div
+                                  key={q.id}
+                                  data-final-reveal-card="true"
+                                  initial={{ scale: 0.96, opacity: 0 }}
+                                  animate={{ scale: 1, opacity: 1 }}
+                                  className="flex shrink-0 flex-col justify-between overflow-hidden rounded-2xl border border-slate-700 bg-slate-900/95 text-left shadow-lg"
+                                  style={{
+                                    width: `${revealLayout.cellWidth}px`,
+                                    maxHeight: `${rowMaxHeight}px`,
+                                    padding: `${revealLayout.padY}px ${revealLayout.padX}px`,
+                                    gap: `${revealLayout.innerGap}px`
+                                  }}
+                                >
+                                  {/* Question index & optional category */}
+                                  <div className="flex shrink-0 items-center justify-between gap-2">
+                                    <span
+                                      className="shrink-0 rounded-md bg-slate-800 font-bold text-slate-300"
+                                      style={{
+                                        fontSize: `${revealLayout.metaFontSize}px`,
+                                        lineHeight: 1.25,
+                                        padding: `${revealLayout.badgePadY}px ${revealLayout.badgePadX}px`
+                                      }}
+                                    >
+                                      Frage {idx + 1}
+                                    </span>
+                                    {q.category && (
+                                      <span
+                                        className="min-w-0 truncate font-bold text-indigo-300"
+                                        style={{
+                                          fontSize: `${revealLayout.metaFontSize}px`,
+                                          lineHeight: 1.25
+                                        }}
+                                      >
+                                        {q.category}
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  {/* Question Prompt & Correct Answer */}
+                                  <div
+                                    data-final-reveal-card-body="true"
+                                    className="flex min-h-0 flex-1 flex-col overflow-hidden"
+                                  >
+                                    <div
+                                      className="my-auto flex flex-col"
+                                      style={{
+                                        gap: `${Math.max(
+                                          3,
+                                          Math.round(revealLayout.innerGap * 0.85)
+                                        )}px`
+                                      }}
+                                    >
+                                      <p
+                                        className="break-words font-black text-white [overflow-wrap:anywhere]"
+                                        style={{
+                                          fontSize: `${revealLayout.promptFontSize}px`,
+                                          lineHeight: 1.25
+                                        }}
+                                      >
+                                        {q.promptText}
+                                      </p>
+
+                                      <div
+                                        className="rounded-xl border border-emerald-500/40 bg-emerald-950/30 font-bold text-emerald-300"
+                                        style={{
+                                          fontSize: `${revealLayout.answerFontSize}px`,
+                                          lineHeight: 1.25,
+                                          padding: `${revealLayout.answerPadY}px ${revealLayout.answerPadX}px`
+                                        }}
+                                      >
+                                        <span className="break-words [overflow-wrap:anywhere]">
+                                          💡 {revealLayout.answerPrefix}
+                                          <span className="font-black text-white">
+                                            {q.answerText}
+                                          </span>
+                                        </span>
+                                      </div>
+                                    </div>
+                                  </div>
+
+                                  {/* Player Answer Results */}
+                                  <div
+                                    className="grid shrink-0 grid-cols-2"
+                                    style={{ gap: `${revealLayout.playerGap}px` }}
+                                  >
+                                    {playerResults.map((res) => (
+                                      <div
+                                        key={res.key}
+                                        className={`flex min-w-0 items-center justify-between gap-1.5 rounded-xl border font-bold ${
+                                          res.correct
+                                            ? 'border-emerald-500/40 bg-emerald-950/60 text-emerald-300'
+                                            : 'border-rose-500/40 bg-rose-950/60 text-rose-300'
+                                        }`}
+                                        style={{
+                                          fontSize: `${revealLayout.metaFontSize}px`,
+                                          lineHeight: 1.25,
+                                          padding: `${revealLayout.playerPadY}px ${revealLayout.playerPadX}px`
+                                        }}
+                                      >
+                                        <span className="min-w-0 truncate">
+                                          {res.name}
+                                        </span>
+                                        <span className="shrink-0 font-black">
+                                          {res.correct
+                                            ? revealLayout.compactStatus
+                                              ? '✓'
+                                              : '✓ Richtig'
+                                            : revealLayout.compactStatus
+                                              ? '✗'
+                                              : '✗ Falsch'}
+                                        </span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                </motion.div>
+                              );
+                            })}
                           </div>
-                        </div>
-                      </motion.div>
-                    ))}
+                        );
+                      })}
+                    </div>
                   </div>
                 </motion.div>
               );
@@ -453,7 +870,13 @@ export const WeakestLinkCrowd: React.FC<Props> = ({ state, incomingCommand }) =>
                       className="rounded-3xl border border-slate-700 bg-slate-900/90 p-6 shadow-xl space-y-3"
                     >
                       <div className="text-5xl">{p.avatar}</div>
-                      <h3 className="text-2xl font-black text-white">{p.name}</h3>
+                      <button
+                        type="button"
+                        onClick={() => setLocalVotingInspectId(p.id)}
+                        className="mx-auto block rounded-xl px-3 py-1 text-2xl font-black text-white underline-offset-4 transition hover:bg-slate-800/80 hover:text-indigo-300 hover:underline"
+                      >
+                        {p.name}
+                      </button>
                       <p className="text-lg">{'❤️'.repeat(p.lives)}</p>
 
                       <div className="flex items-center justify-center gap-4 rounded-2xl bg-slate-950/80 py-3">
@@ -584,9 +1007,19 @@ export const WeakestLinkCrowd: React.FC<Props> = ({ state, incomingCommand }) =>
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5">
                     <span className="text-2xl">{p.avatar}</span>
-                    <span className="text-base font-extrabold text-white">
-                      {p.name}
-                    </span>
+                    {state.phase === 'VOTING' && !p.eliminated ? (
+                      <button
+                        type="button"
+                        onClick={() => setLocalVotingInspectId(p.id)}
+                        className="rounded-lg px-1.5 py-0.5 text-base font-extrabold text-white underline-offset-4 transition hover:bg-slate-800 hover:text-indigo-300 hover:underline"
+                      >
+                        {p.name}
+                      </button>
+                    ) : (
+                      <span className="text-base font-extrabold text-white">
+                        {p.name}
+                      </span>
+                    )}
                   </div>
                   <span className="text-sm">
                     {p.eliminated ? '💀 RAUS' : '❤️'.repeat(p.lives)}
@@ -606,6 +1039,95 @@ export const WeakestLinkCrowd: React.FC<Props> = ({ state, incomingCommand }) =>
               </div>
             );
           })}
+        </div>
+      )}
+      {/* Bounded Voting Inspection Popup Overlay */}
+      {state.phase === 'VOTING' && inspectedVotingPlayer && (
+        <div
+          onClick={() => {
+            if (state.votingInspectPlayerId === null) {
+              setLocalVotingInspectId(null);
+            }
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm sm:p-6"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={`flex max-h-[90vh] w-full flex-col overflow-hidden rounded-3xl border-2 border-indigo-400/50 bg-slate-900 shadow-2xl ${votingPopupLayout.maxWidthClass}`}
+          >
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-950/70 px-6 py-4">
+              <div className="flex items-center gap-3.5">
+                <span className="text-4xl">{inspectedVotingPlayer.avatar}</span>
+                <div>
+                  <div className="flex items-center gap-2.5">
+                    <h2 className="text-2xl font-black text-white">
+                      {inspectedVotingPlayer.name}
+                    </h2>
+                    <span className="rounded-full bg-indigo-500/20 px-2.5 py-0.5 text-xs font-bold text-indigo-300">
+                      Runde {state.roundNumber} Antworten
+                    </span>
+                  </div>
+                  {(() => {
+                    const st = state.roundStats[inspectedVotingPlayer.id] ?? {
+                      correct: 0,
+                      wrong: 0,
+                      votes: 0
+                    };
+                    return (
+                      <p className="mt-0.5 text-sm font-bold text-slate-300">
+                        <span className="text-emerald-400">
+                          ✓ {st.correct} richtig
+                        </span>
+                        {' · '}
+                        <span className="text-rose-400">
+                          ✗ {st.wrong} falsch
+                        </span>
+                        {' · '}
+                        <span>{'❤️'.repeat(inspectedVotingPlayer.lives)}</span>
+                      </p>
+                    );
+                  })()}
+                </div>
+              </div>
+
+              {state.votingInspectPlayerId === null && (
+                <button
+                  type="button"
+                  onClick={() => setLocalVotingInspectId(null)}
+                  aria-label="Popup schließen"
+                  className="rounded-xl border border-slate-700 bg-slate-800 p-2 text-slate-300 transition hover:bg-slate-700 hover:text-white"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              )}
+            </div>
+
+            <div
+              ref={votingPopupBodyRef}
+              className="min-h-0 flex-1 overflow-hidden p-4 sm:p-5"
+            >
+              {inspectedVotingRecords.length === 0 ? (
+                <div className="rounded-2xl border border-slate-800 bg-slate-950/50 py-10 text-center text-base font-semibold text-slate-400">
+                  In dieser Runde wurden noch keine Antworten für{' '}
+                  {inspectedVotingPlayer.name} erfasst.
+                </div>
+              ) : (
+                <div
+                  className={`grid gap-2.5 sm:gap-3 ${votingPopupLayout.gridColsClass}`}
+                >
+                  {inspectedVotingRecords.map((rec, idx) => (
+                    <WeakestLinkRoundAnswerCard
+                      key={`${rec.questionId}-${idx}`}
+                      record={rec}
+                      index={idx}
+                      density={votingPopupLayout.density}
+                      clampLines={votingPopupLayout.clampLines}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       )}
     </div>

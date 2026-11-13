@@ -1,5 +1,6 @@
 import type {
   SessionPlayer,
+  WeakestLinkAnsweredQuestionRecord,
   WeakestLinkRoundStat,
   WeakestLinkSessionState
 } from '@shared/game-state';
@@ -20,6 +21,16 @@ function createEmptyRoundStats(
     stats[p.id] = { correct: 0, wrong: 0, votes: 0 };
   }
   return stats;
+}
+
+function createEmptyRoundAnswers(
+  players: SessionPlayer[]
+): Record<string, WeakestLinkAnsweredQuestionRecord[]> {
+  const answers: Record<string, WeakestLinkAnsweredQuestionRecord[]> = {};
+  for (const p of players) {
+    answers[p.id] = [];
+  }
+  return answers;
 }
 
 function shuffleArray<T>(items: T[]): T[] {
@@ -129,6 +140,8 @@ export function createWeakestLinkSession(
     showQuestionOnCrowd: true,
     answerRevealed: false,
     roundStats: createEmptyRoundStats(players),
+    roundAnswers: createEmptyRoundAnswers(players),
+    votingInspectPlayerId: null,
     lastLifeLostPlayerId: null,
     tieBreaker: null,
     final: null,
@@ -147,6 +160,7 @@ export function answerWeakestLinkQuestion(
 
   const activeId = state.activePlayerId;
   const prevStat = state.roundStats[activeId] ?? { correct: 0, wrong: 0, votes: 0 };
+  const currentQuestion = state.orderedQuestions[state.questionCursor] ?? null;
 
   const updatedStats: Record<string, WeakestLinkRoundStat> = {
     ...state.roundStats,
@@ -156,6 +170,25 @@ export function answerWeakestLinkQuestion(
       wrong: !isCorrect ? prevStat.wrong + 1 : prevStat.wrong
     }
   };
+
+  const prevRoundAnswers = state.roundAnswers ?? {};
+  const prevPlayerAnswers = prevRoundAnswers[activeId] ?? [];
+  const updatedRoundAnswers: Record<string, WeakestLinkAnsweredQuestionRecord[]> =
+    currentQuestion
+      ? {
+          ...prevRoundAnswers,
+          [activeId]: [
+            ...prevPlayerAnswers,
+            {
+              questionId: currentQuestion.id,
+              promptText: currentQuestion.promptText,
+              answerText: currentQuestion.answerText,
+              category: currentQuestion.category,
+              isCorrect
+            }
+          ]
+        }
+      : prevRoundAnswers;
 
   const players = state.players.map((p) =>
     p.id === activeId && isCorrect ? { ...p, score: p.score + 1 } : p
@@ -185,6 +218,8 @@ export function answerWeakestLinkQuestion(
       ...state,
       players,
       roundStats: updatedStats,
+      roundAnswers: updatedRoundAnswers,
+      votingInspectPlayerId: null,
       questionCursor: nextCursor,
       activePlayerId: null,
       answerRevealed: false,
@@ -204,6 +239,7 @@ export function answerWeakestLinkQuestion(
     ...state,
     players,
     roundStats: updatedStats,
+    roundAnswers: updatedRoundAnswers,
     questionCursor: nextCursor,
     activePlayerId: nextActiveId,
     answerRevealed: false
@@ -247,8 +283,23 @@ export function startWeakestLinkVoting(
   return {
     ...state,
     phase: 'VOTING',
+    votingInspectPlayerId: null,
     answerRevealed: false,
     timer: state.timer ? { ...state.timer, running: false } : null
+  };
+}
+
+/**
+ * Sets or clears the player whose round answers are highlighted in the VOTING popup on Crowd.
+ */
+export function setWeakestLinkVotingInspectPlayer(
+  state: WeakestLinkSessionState,
+  playerId: string | null
+): WeakestLinkSessionState {
+  if (state.phase !== 'VOTING') return state;
+  return {
+    ...state,
+    votingInspectPlayerId: playerId
   };
 }
 
@@ -287,6 +338,7 @@ export function deductWeakestLinkLife(
   return {
     ...state,
     players,
+    votingInspectPlayerId: null,
     lastLifeLostPlayerId: loserPlayerId,
     phase: 'LIFE_LOST'
   };
@@ -319,6 +371,8 @@ export function startNextWeakestLinkRound(
     activePlayerId: nextStarter,
     answerRevealed: false,
     roundStats: createEmptyRoundStats(state.players),
+    roundAnswers: createEmptyRoundAnswers(state.players),
+    votingInspectPlayerId: null,
     lastLifeLostPlayerId: null,
     tieBreaker: null,
     final: null,
@@ -382,6 +436,7 @@ export function startWeakestLinkTieBreaker(
   return {
     ...state,
     phase: 'TIE_BREAKER',
+    votingInspectPlayerId: null,
     timer: state.timer ? { ...state.timer, running: false } : null,
     tieBreaker: {
       tiedPlayerIds: tied,
@@ -541,6 +596,7 @@ export function startWeakestLinkFinal(
   return {
     ...state,
     phase: 'FINAL',
+    votingInspectPlayerId: null,
     timer: null,
     activePlayerId: player1Id,
     answerRevealed: false,
