@@ -530,6 +530,77 @@ export class QuizRepository {
           ],
           tieBreakers: []
         }
+      },
+      {
+        title: 'Top 100 — Popkultur & Geografie',
+        description:
+          '2 Top-Listen zum Sofort-Losspielen: Liste 1 klassisch (#1 = max. Punkte) und Liste 2 umgekehrt (#1 = 1 Punkt).',
+        author: 'Samil',
+        config: {
+          mode: 'top_100',
+          settings: {
+            guessesPerPlayer: 10,
+            showWrongGuessesByDefault: true
+          },
+          lists: [
+            {
+              id: randomUUID(),
+              title: 'Meistverkaufte Videospiele aller Zeiten (Top 20 Demo)',
+              subtitle: 'Klassische Wertung: Platz 1 bringt die meisten Punkte',
+              reversePoints: false,
+              items: [
+                { id: randomUUID(), rank: 1, label: 'Minecraft', detail: '300+ Mio.' },
+                { id: randomUUID(), rank: 2, label: 'Grand Theft Auto V', detail: 'GTA 5', aliases: ['GTA 5', 'GTA V'] },
+                { id: randomUUID(), rank: 3, label: 'Tetris (EA)', detail: 'Mobile' },
+                { id: randomUUID(), rank: 4, label: 'Wii Sports' },
+                { id: randomUUID(), rank: 5, label: 'PUBG: Battlegrounds', aliases: ['PUBG'] },
+                { id: randomUUID(), rank: 6, label: 'Mario Kart 8 / Deluxe', aliases: ['Mario Kart 8', 'Mario Kart 8 Deluxe'] },
+                { id: randomUUID(), rank: 7, label: 'Red Dead Redemption 2', aliases: ['RDR2'] },
+                { id: randomUUID(), rank: 8, label: 'Super Mario Bros.' },
+                { id: randomUUID(), rank: 9, label: 'Overwatch' },
+                { id: randomUUID(), rank: 10, label: 'The Witcher 3: Wild Hunt', aliases: ['Witcher 3'] },
+                { id: randomUUID(), rank: 11, label: 'Human: Fall Flat' },
+                { id: randomUUID(), rank: 12, label: 'Terraria' },
+                { id: randomUUID(), rank: 13, label: 'Tetris (Game Boy / NES)' },
+                { id: randomUUID(), rank: 14, label: 'Animal Crossing: New Horizons' },
+                { id: randomUUID(), rank: 15, label: 'Wii Fit / Wii Fit Plus', aliases: ['Wii Fit'] },
+                { id: randomUUID(), rank: 16, label: 'Pac-Man' },
+                { id: randomUUID(), rank: 17, label: 'Mario Kart Wii' },
+                { id: randomUUID(), rank: 18, label: 'Pokemon Rot / Blau / Grün / Gelb', aliases: ['Pokemon Rot'] },
+                { id: randomUUID(), rank: 19, label: 'Super Smash Bros. Ultimate' },
+                { id: randomUUID(), rank: 20, label: 'The Legend of Zelda: Breath of the Wild', aliases: ['Breath of the Wild', 'Zelda BotW'] }
+              ]
+            },
+            {
+              id: randomUUID(),
+              title: 'Größte Länder nach Fläche (Top 20 Demo)',
+              subtitle: 'Umgekehrte Wertung: Risiko lohnt sich (#1 = 1 Pkt.)',
+              reversePoints: true,
+              items: [
+                { id: randomUUID(), rank: 1, label: 'Russland' },
+                { id: randomUUID(), rank: 2, label: 'Kanada' },
+                { id: randomUUID(), rank: 3, label: 'China' },
+                { id: randomUUID(), rank: 4, label: 'USA', aliases: ['Vereinigte Staaten'] },
+                { id: randomUUID(), rank: 5, label: 'Brasilien' },
+                { id: randomUUID(), rank: 6, label: 'Australien' },
+                { id: randomUUID(), rank: 7, label: 'Indien' },
+                { id: randomUUID(), rank: 8, label: 'Argentinien' },
+                { id: randomUUID(), rank: 9, label: 'Kasachstan' },
+                { id: randomUUID(), rank: 10, label: 'Algerien' },
+                { id: randomUUID(), rank: 11, label: 'DR Kongo', aliases: ['Demokratische Republik Kongo', 'Kongo'] },
+                { id: randomUUID(), rank: 12, label: 'Saudi-Arabien' },
+                { id: randomUUID(), rank: 13, label: 'Mexiko' },
+                { id: randomUUID(), rank: 14, label: 'Indonesien' },
+                { id: randomUUID(), rank: 15, label: 'Sudan' },
+                { id: randomUUID(), rank: 16, label: 'Libyen' },
+                { id: randomUUID(), rank: 17, label: 'Iran' },
+                { id: randomUUID(), rank: 18, label: 'Mongolei' },
+                { id: randomUUID(), rank: 19, label: 'Peru' },
+                { id: randomUUID(), rank: 20, label: 'Tschad' }
+              ]
+            }
+          ]
+        }
       }
     ];
 

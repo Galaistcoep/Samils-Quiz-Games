@@ -8,6 +8,7 @@ import {
   Gamepad2,
   Grid,
   History,
+  ListOrdered,
   Play,
   Plus,
   Search,
@@ -72,7 +73,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const handleSeedSamples = async (): Promise<void> => {
     await window.quizApi.seedSampleQuizzes();
     await refreshData();
-    showToast('3 Beispiel-Quizze wurden zur Bibliothek hinzugefügt!');
+    showToast('4 Beispiel-Quizze wurden zur Bibliothek hinzugefügt!');
   };
 
   const handleImportSqzDialog = async (): Promise<void> => {
@@ -151,6 +152,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
     }
     if (mode === 'scale') {
       return 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30';
+    }
+    if (mode === 'top_100') {
+      return 'bg-amber-500/20 text-amber-300 border-amber-500/30';
     }
     return 'bg-rose-500/20 text-rose-300 border-rose-500/30';
   };
@@ -243,7 +247,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
               ['all', 'Alle Modi'],
               ['jeopardy', 'Jeopardy'],
               ['scale', 'Höher oder Tiefer'],
-              ['weakest_link', 'Der Dümmste fliegt']
+              ['weakest_link', 'Der Dümmste fliegt'],
+              ['top_100', 'Top 100']
             ] as const
           ).map(([key, label]) => (
             <button
@@ -283,7 +288,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <p className="mt-2 text-sm leading-relaxed text-slate-400">
               Deine lokale Quiz-Bibliothek ist noch leer. Erstelle dein eigenes Quiz,
               ziehe eine <code className="text-indigo-300">.sqz</code>-Datei in dieses
-              Fenster oder lade sofort spielbare Beispiel-Quizze für alle 3 Spielmodi.
+              Fenster oder lade sofort spielbare Beispiel-Quizze für alle 4 Spielmodi.
             </p>
             <div className="mt-6 flex flex-wrap justify-center gap-3">
               <button
@@ -334,7 +339,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       </span>
                       <span className="text-xs text-slate-500">
                         {q.questionCount}{' '}
-                        {q.gameMode === 'scale' ? 'Optionen' : 'Fragen'}
+                        {q.gameMode === 'scale'
+                          ? 'Optionen'
+                          : q.gameMode === 'top_100'
+                            ? q.questionCount === 1
+                              ? 'Liste'
+                              : 'Listen'
+                            : 'Fragen'}
                       </span>
                     </div>
 
@@ -409,7 +420,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               Wähle den Modus für dein neues Quiz aus:
             </p>
 
-            <div className="mt-5 grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+            <div className="mt-5 grid grid-cols-1 gap-3.5 sm:grid-cols-2">
               <button
                 onClick={() => {
                   setShowCreateModal(false);
@@ -449,6 +460,20 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 <span className="font-bold text-white">Der Dümmste fliegt</span>
                 <span className="mt-1.5 text-xs leading-relaxed text-slate-400">
                   Fragerunde der Reihe nach, Fehlerzähler &amp; Runden-Abstimmung.
+                </span>
+              </button>
+
+              <button
+                onClick={() => {
+                  setShowCreateModal(false);
+                  onCreateNew('top_100');
+                }}
+                className="flex flex-col items-start rounded-2xl border border-amber-500/30 bg-amber-950/30 p-5 text-left transition hover:border-amber-400 hover:bg-amber-900/40"
+              >
+                <ListOrdered className="mb-3 h-7 w-7 text-amber-400" />
+                <span className="font-bold text-white">Top 100</span>
+                <span className="mt-1.5 text-xs leading-relaxed text-slate-400">
+                  10 Tipps pro Spieler, Punkte nach Platzierung (normal oder umgekehrt) &amp; dynamische Publikumsliste.
                 </span>
               </button>
             </div>

@@ -3,6 +3,7 @@ import type { DatabaseSync } from 'node:sqlite';
 export interface Migration {
   version: number;
   name: string;
+  disableForeignKeys?: boolean;
   sql: string;
 }
 
@@ -62,6 +63,38 @@ export const MIGRATIONS: Migration[] = [
       CREATE INDEX IF NOT EXISTS idx_quizzes_updated ON quizzes(updated_at DESC);
       CREATE INDEX IF NOT EXISTS idx_quiz_media_media_id ON quiz_media_links(media_id);
     `
+  },
+  {
+    version: 2,
+    name: 'add_top_100_game_mode',
+    disableForeignKeys: true,
+    sql: `
+      CREATE TABLE quizzes_new (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        author TEXT NOT NULL DEFAULT '',
+        game_mode TEXT NOT NULL CHECK (game_mode IN ('jeopardy', 'scale', 'weakest_link', 'top_100')),
+        cover_media_id TEXT REFERENCES media_assets(id) ON DELETE SET NULL,
+        config_json TEXT NOT NULL,
+        question_count INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      INSERT INTO quizzes_new (
+        id, title, description, author, game_mode, cover_media_id, config_json, question_count, created_at, updated_at
+      )
+      SELECT
+        id, title, description, author, game_mode, cover_media_id, config_json, question_count, created_at, updated_at
+      FROM quizzes;
+
+      DROP TABLE quizzes;
+      ALTER TABLE quizzes_new RENAME TO quizzes;
+
+      CREATE INDEX IF NOT EXISTS idx_quizzes_mode ON quizzes(game_mode);
+      CREATE INDEX IF NOT EXISTS idx_quizzes_updated ON quizzes(updated_at DESC);
+    `
   }
 ];
 
@@ -82,16 +115,26 @@ export function runMigrations(db: DatabaseSync): void {
   for (const migration of MIGRATIONS) {
     if (applied.has(migration.version)) continue;
 
-    db.exec('BEGIN IMMEDIATE');
+    if (migration.disableForeignKeys) {
+      db.exec('PRAGMA foreign_keys = OFF;');
+    }
+
     try {
-      db.exec(migration.sql);
-      db.prepare(
-        'INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)'
-      ).run(migration.version, migration.name, new Date().toISOString());
-      db.exec('COMMIT');
-    } catch (error) {
-      db.exec('ROLLBACK');
-      throw error;
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        db.exec(migration.sql);
+        db.prepare(
+          'INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)'
+        ).run(migration.version, migration.name, new Date().toISOString());
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+    } finally {
+      if (migration.disableForeignKeys) {
+        db.exec('PRAGMA foreign_keys = ON;');
+      }
     }
   }
 }

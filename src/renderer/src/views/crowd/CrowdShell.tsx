@@ -5,6 +5,7 @@ import { playSynthesizedSfx } from '../../audio/sfx';
 import { JeopardyCrowd } from './JeopardyCrowd';
 import { PodiumCrowd } from './PodiumCrowd';
 import { ScaleCrowd } from './ScaleCrowd';
+import { Top100Crowd } from './Top100Crowd';
 import { WeakestLinkCrowd } from './WeakestLinkCrowd';
 
 export const CrowdShell: React.FC = () => {
@@ -53,6 +54,8 @@ export const CrowdShell: React.FC = () => {
         <JeopardyCrowd state={state} incomingCommand={incomingCommand} />
       ) : state.mode === 'scale' ? (
         <ScaleCrowd state={state} incomingCommand={incomingCommand} />
+      ) : state.mode === 'top_100' ? (
+        <Top100Crowd state={state} />
       ) : (
         <WeakestLinkCrowd state={state} incomingCommand={incomingCommand} />
       )}

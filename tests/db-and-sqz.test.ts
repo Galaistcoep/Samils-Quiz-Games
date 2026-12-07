@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openAppDatabase } from '../src/main/db/database';
 import { MediaRepository } from '../src/main/db/repositories/media-repo';
@@ -26,7 +27,7 @@ afterEach(() => {
 });
 
 describe('SQLite Repositories, Media Vault & .sqz Sharing', () => {
-  it('seeds all 3 game modes, persists players, and records match history', () => {
+  it('seeds all 4 game modes, persists players, and records match history', () => {
     const dir = makeTempWorkspace();
     const db = openAppDatabase(join(dir, 'library.db'), join(dir, 'media'));
     const mediaRepo = new MediaRepository(db);
@@ -37,10 +38,11 @@ describe('SQLite Repositories, Media Vault & .sqz Sharing', () => {
     expect(defaults).toHaveLength(4);
 
     const seeded = quizRepo.seedSampleQuizzes();
-    expect(seeded).toHaveLength(3);
+    expect(seeded).toHaveLength(4);
     expect(seeded.map((q) => q.gameMode).sort()).toEqual([
       'jeopardy',
       'scale',
+      'top_100',
       'weakest_link'
     ]);
 
@@ -214,6 +216,127 @@ describe('SQLite Repositories, Media Vault & .sqz Sharing', () => {
 
     dbA.close();
     dbB.close();
+  });
+
+  it('migrates a v1 database cleanly preserving existing rows and supports saving + .sqz roundtrip for top_100 quizzes', async () => {
+    const dir = makeTempWorkspace();
+    const dbPath = join(dir, 'legacy-v1.db');
+    const mediaDir = join(dir, 'media');
+
+    // Create raw v1 schema without top_100 in CHECK constraint + pre-existing rows
+    const legacyDb = new DatabaseSync(dbPath);
+    legacyDb.exec(`
+      CREATE TABLE schema_migrations (
+        version INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        applied_at TEXT NOT NULL
+      );
+      INSERT INTO schema_migrations (version, name, applied_at) VALUES (1, 'initial_schema', '2026-01-01T00:00:00Z');
+      CREATE TABLE media_assets (
+        id TEXT PRIMARY KEY,
+        file_name TEXT NOT NULL,
+        original_name TEXT NOT NULL,
+        mime_type TEXT NOT NULL,
+        media_type TEXT NOT NULL CHECK (media_type IN ('image', 'audio', 'video')),
+        byte_size INTEGER NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE TABLE quizzes (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        author TEXT NOT NULL DEFAULT '',
+        game_mode TEXT NOT NULL CHECK (game_mode IN ('jeopardy', 'scale', 'weakest_link')),
+        cover_media_id TEXT REFERENCES media_assets(id) ON DELETE SET NULL,
+        config_json TEXT NOT NULL,
+        question_count INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE TABLE quiz_media_links (
+        quiz_id TEXT NOT NULL REFERENCES quizzes(id) ON DELETE CASCADE,
+        media_id TEXT NOT NULL REFERENCES media_assets(id) ON DELETE RESTRICT,
+        PRIMARY KEY (quiz_id, media_id)
+      );
+      CREATE TABLE match_history (
+        id TEXT PRIMARY KEY,
+        quiz_id TEXT REFERENCES quizzes(id) ON DELETE SET NULL,
+        quiz_title TEXT NOT NULL,
+        game_mode TEXT NOT NULL,
+        winner_name TEXT,
+        results_json TEXT NOT NULL,
+        played_at TEXT NOT NULL
+      );
+      CREATE TABLE saved_players (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        color TEXT NOT NULL,
+        avatar TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      INSERT INTO quizzes (id, title, description, author, game_mode, cover_media_id, config_json, question_count, created_at, updated_at)
+      VALUES ('old-scale', 'Legacy Scale', '', 'Samil', 'scale', NULL, '{"mode":"scale","settings":{"defaultLives":3,"showPlacedValues":true,"turnTimerSeconds":30,"randomizeCrowdOrder":true},"rounds":[]}', 0, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
+      INSERT INTO match_history (id, quiz_id, quiz_title, game_mode, winner_name, results_json, played_at)
+      VALUES ('old-match', 'old-scale', 'Legacy Scale', 'scale', 'Samil', '[]', '2026-01-01T00:00:00Z');
+    `);
+    legacyDb.close();
+
+    // Opening with app DB triggers v2 migration without losing old rows
+    const appDb = openAppDatabase(dbPath, mediaDir);
+    const mediaRepo = new MediaRepository(appDb);
+    const quizRepo = new QuizRepository(appDb, mediaRepo);
+    const playerRepo = new PlayerRepository(appDb);
+
+    expect(quizRepo.getQuizById('old-scale')?.title).toBe('Legacy Scale');
+    expect(playerRepo.listMatchHistory()[0]?.quizId).toBe('old-scale');
+
+    const savedTop100 = quizRepo.saveQuiz({
+      title: 'Top 100 Testpaket',
+      description: 'Export Test',
+      author: 'Samil',
+      config: {
+        mode: 'top_100',
+        settings: { guessesPerPlayer: 10, showWrongGuessesByDefault: true },
+        lists: [
+          {
+            id: 'list-1',
+            title: 'Testliste',
+            reversePoints: true,
+            items: [
+              { id: 'e1', rank: 1, label: 'Erster' },
+              { id: 'e2', rank: 2, label: 'Zweiter', detail: 'Info' }
+            ]
+          }
+        ]
+      }
+    });
+
+    expect(savedTop100.gameMode).toBe('top_100');
+    expect(savedTop100.questionCount).toBe(1);
+
+    const sqzPath = join(dir, 'top100-pack.sqz');
+    await exportQuizToSqz(savedTop100.id, sqzPath, quizRepo, mediaRepo, '1.0.1');
+
+    const freshDir = makeTempWorkspace();
+    const freshDb = openAppDatabase(join(freshDir, 'fresh.db'), join(freshDir, 'media'));
+    const freshMedia = new MediaRepository(freshDb);
+    const freshQuizRepo = new QuizRepository(freshDb, freshMedia);
+
+    const reimported = await importQuizFromSqz(
+      sqzPath,
+      freshQuizRepo,
+      freshMedia,
+      join(freshDir, 'media')
+    );
+    expect(reimported.gameMode).toBe('top_100');
+    expect(reimported.config.mode).toBe('top_100');
+    if (reimported.config.mode === 'top_100') {
+      expect(reimported.config.lists[0].reversePoints).toBe(true);
+      expect(reimported.config.lists[0].items).toHaveLength(2);
+    }
+
+    appDb.close();
+    freshDb.close();
   });
 });
 

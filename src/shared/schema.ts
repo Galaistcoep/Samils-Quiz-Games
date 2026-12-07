@@ -1,6 +1,11 @@
 import { z } from 'zod';
 
-export const GameModeSchema = z.enum(['jeopardy', 'scale', 'weakest_link']);
+export const GameModeSchema = z.enum([
+  'jeopardy',
+  'scale',
+  'weakest_link',
+  'top_100'
+]);
 export type GameMode = z.infer<typeof GameModeSchema>;
 
 export const MediaTypeSchema = z.enum(['image', 'audio', 'video']);
@@ -248,6 +253,42 @@ export const WeakestLinkQuizDataSchema = z.object({
 export type WeakestLinkQuizData = z.infer<typeof WeakestLinkQuizDataSchema>;
 
 // ---------------------------------------------------------------------------
+// 4. Top 100
+// ---------------------------------------------------------------------------
+export const Top100EntrySchema = z.object({
+  id: z.string().min(1),
+  rank: z.number().int().min(1).max(100),
+  label: z.string().min(1),
+  detail: z.string().optional(),
+  aliases: z.array(z.string()).optional()
+});
+export type Top100Entry = z.infer<typeof Top100EntrySchema>;
+
+export const Top100ListSchema = z.object({
+  id: z.string().min(1),
+  title: z.string().min(1),
+  subtitle: z.string().optional(),
+  reversePoints: z.boolean().default(false),
+  items: z.array(Top100EntrySchema).min(1).max(100)
+});
+export type Top100List = z.infer<typeof Top100ListSchema>;
+
+export const Top100QuizDataSchema = z.object({
+  mode: z.literal('top_100'),
+  settings: z
+    .object({
+      guessesPerPlayer: z.number().int().min(1).max(100).default(10),
+      showWrongGuessesByDefault: z.boolean().default(true)
+    })
+    .default({
+      guessesPerPlayer: 10,
+      showWrongGuessesByDefault: true
+    }),
+  lists: z.array(Top100ListSchema).min(1)
+});
+export type Top100QuizData = z.infer<typeof Top100QuizDataSchema>;
+
+// ---------------------------------------------------------------------------
 // Polymorphic Quiz Config & Document
 // ---------------------------------------------------------------------------
 export function migrateLegacyJeopardyConfig(raw: unknown): unknown {
@@ -283,7 +324,8 @@ export function migrateLegacyJeopardyConfig(raw: unknown): unknown {
 export const QuizConfigSchema = z.discriminatedUnion('mode', [
   JeopardyQuizDataSchema,
   ScaleQuizDataSchema,
-  WeakestLinkQuizDataSchema
+  WeakestLinkQuizDataSchema,
+  Top100QuizDataSchema
 ]);
 export type QuizConfig = z.infer<typeof QuizConfigSchema>;
 
@@ -424,6 +466,9 @@ export function countQuizQuestions(config: QuizConfig): number {
   if (config.mode === 'scale') {
     return config.rounds.reduce((acc, r) => acc + r.items.length, 0);
   }
+  if (config.mode === 'top_100') {
+    return config.lists.length;
+  }
   return config.questions.length;
 }
 
@@ -438,6 +483,7 @@ export function formatScaleValue(item: ScaleItem, unit?: string): string {
 export const GAME_MODE_LABELS: Record<GameMode, string> = {
   jeopardy: 'Jeopardy',
   scale: 'Höher oder Tiefer (Einordnen)',
-  weakest_link: 'Der Dümmste fliegt'
+  weakest_link: 'Der Dümmste fliegt',
+  top_100: 'Top 100'
 };
 

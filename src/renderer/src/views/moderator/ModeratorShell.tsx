@@ -17,6 +17,7 @@ import { GAME_MODE_LABELS } from '@shared/schema';
 import { useSessionStore } from '../../store/use-session-store';
 import { JeopardyModerator } from './JeopardyModerator';
 import { ScaleModerator } from './ScaleModerator';
+import { Top100Moderator } from './Top100Moderator';
 import { WeakestLinkModerator } from './WeakestLinkModerator';
 
 interface ModeratorShellProps {
@@ -320,6 +321,7 @@ export const ModeratorShell: React.FC<ModeratorShellProps> = ({
           <>
             {session.mode === 'jeopardy' && <JeopardyModerator session={session} />}
             {session.mode === 'scale' && <ScaleModerator session={session} />}
+            {session.mode === 'top_100' && <Top100Moderator session={session} />}
             {session.mode === 'weakest_link' && (
               <WeakestLinkModerator session={session} />
             )}

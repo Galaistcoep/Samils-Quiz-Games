@@ -10,6 +10,7 @@ import { playSynthesizedSfx } from '../audio/sfx';
 import { createJeopardySession } from '../engine/jeopardy-engine';
 import { toPublicGameState } from '../engine/public-projector';
 import { createScaleSession } from '../engine/scale-engine';
+import { createTop100Session } from '../engine/top100-engine';
 import { createWeakestLinkSession } from '../engine/weakest-link-engine';
 
 interface SessionStore {
@@ -29,6 +30,7 @@ interface SessionStore {
       timerSeconds?: number | null;
       questionsPerRoundPerPlayer?: number;
       randomizeCrowdOrder?: boolean;
+      guessesPerPlayer?: number;
     }
   ) => void;
 
@@ -87,6 +89,15 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
         options?.startingLives,
         options?.timerSeconds,
         options?.randomizeCrowdOrder
+      );
+    } else if (quiz.config.mode === 'top_100') {
+      initial = createTop100Session(
+        quiz.id,
+        quiz.title,
+        quiz.config,
+        quiz.mediaMap,
+        roster,
+        options?.guessesPerPlayer
       );
     } else {
       initial = createWeakestLinkSession(

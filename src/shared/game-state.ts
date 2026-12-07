@@ -4,6 +4,7 @@ import type {
   MediaAssetRef,
   ScaleItem,
   ScaleQuizData,
+  Top100QuizData,
   WeakestLinkQuizData
 } from './schema';
 
@@ -178,10 +179,72 @@ export interface WeakestLinkSessionState {
     | 'FINISHED';
 }
 
+export interface Top100CorrectGuess {
+  entryId: string;
+  rank: number;
+  label: string;
+  detail?: string;
+  pointsAwarded: number;
+  playerId: string;
+  guessRound: number;
+  orderGuessed: number;
+}
+
+export interface Top100WrongGuess {
+  id: string;
+  text: string;
+  playerId: string;
+  guessRound: number;
+}
+
+export interface Top100ListResultEntry {
+  playerId: string;
+  playerName: string;
+  avatar: string;
+  color: string;
+  listPoints: number;
+  hits: number;
+  misses: number;
+  totalScore: number;
+}
+
+export interface Top100ActionFeedback {
+  kind: 'hit' | 'miss';
+  playerId: string;
+  text: string;
+  rank: number | null;
+  pointsAwarded: number;
+}
+
+export interface Top100SessionState {
+  mode: 'top_100';
+  quizId: string;
+  quizTitle: string;
+  data: Top100QuizData;
+  mediaMap: Record<string, MediaAssetRef>;
+  players: SessionPlayer[];
+  guessesPerPlayer: number;
+  listIndex: number;
+  usedFirstGuesserIds: string[];
+  firstGuesserPlayerId: string | null;
+  activePlayerIndex: number;
+  guessRound: number;
+  turnsCompletedInCurrentList: number;
+  guessedByEntryId: Record<string, Top100CorrectGuess>;
+  wrongGuesses: Top100WrongGuess[];
+  showWrongGuessesOnCrowd: boolean;
+  showDetailsOnCrowd: boolean;
+  lastActionFeedback: Top100ActionFeedback | null;
+  lastListResults: Top100ListResultEntry[] | null;
+  timer: TimerState | null;
+  phase: 'PLAYING' | 'LIST_SUMMARY' | 'FINISHED';
+}
+
 export type FullGameSession =
   | JeopardySessionState
   | ScaleSessionState
-  | WeakestLinkSessionState;
+  | WeakestLinkSessionState
+  | Top100SessionState;
 
 // ---------------------------------------------------------------------------
 // Sanitized Public Game State for Crowd Window (Spoiler-Free!)
@@ -343,10 +406,36 @@ export interface PublicWeakestLinkState {
   } | null;
 }
 
+export interface PublicTop100State {
+  mode: 'top_100';
+  quizTitle: string;
+  players: SessionPlayer[];
+  activePlayerId: string | null;
+  firstGuesserPlayerId: string | null;
+  listIndex: number;
+  totalLists: number;
+  listTitle: string;
+  listSubtitle?: string;
+  listSize: number;
+  reversePoints: boolean;
+  guessesPerPlayer: number;
+  guessRound: number;
+  remainingGuessesByPlayerId: Record<string, number>;
+  revealedEntries: Top100CorrectGuess[];
+  wrongGuesses: Top100WrongGuess[];
+  showWrongGuessesOnCrowd: boolean;
+  showDetailsOnCrowd: boolean;
+  lastActionFeedback: Top100ActionFeedback | null;
+  lastListResults: Top100ListResultEntry[] | null;
+  timer: TimerState | null;
+  phase: 'PLAYING' | 'LIST_SUMMARY' | 'FINISHED';
+}
+
 export type PublicGameState =
   | PublicJeopardyState
   | PublicScaleState
-  | PublicWeakestLinkState;
+  | PublicWeakestLinkState
+  | PublicTop100State;
 
 // ---------------------------------------------------------------------------
 // Crowd Window & Media Remote Commands

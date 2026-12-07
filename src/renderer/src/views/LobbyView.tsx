@@ -5,6 +5,7 @@ import {
   ArrowUp,
   Check,
   Heart,
+  ListOrdered,
   Monitor,
   Play,
   Plus,
@@ -68,6 +69,12 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
         ? (quiz.config.settings?.questionsPerRoundPerPlayer ?? 3)
         : 3
     );
+
+  const [top100GuessesPerPlayer, setTop100GuessesPerPlayer] = useState<number>(
+    quiz.config.mode === 'top_100'
+      ? (quiz.config.settings?.guessesPerPlayer ?? 10)
+      : 10
+  );
 
   useEffect(() => {
     void (async () => {
@@ -157,7 +164,9 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
         questionsPerRoundPerPlayer:
           quiz.config.mode === 'weakest_link'
             ? weakestLinkQuestionsPerPlayer
-            : undefined
+            : undefined,
+        guessesPerPlayer:
+          quiz.config.mode === 'top_100' ? top100GuessesPerPlayer : undefined
       }
     );
 
@@ -538,6 +547,86 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                   })()}
                 </>
               )}
+            </div>
+          )}
+
+          {quiz.config.mode === 'top_100' && (
+            <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 space-y-3">
+              <div className="flex items-center gap-2">
+                <ListOrdered className="h-5 w-5 text-amber-400" />
+                <h2 className="text-base font-bold text-white">
+                  3. Modus-Optionen (Top 100)
+                </h2>
+              </div>
+
+              <div className="flex items-center justify-between">
+                <div>
+                  <span className="block text-sm text-slate-300">
+                    Tipps pro Spieler &amp; Liste
+                  </span>
+                  <span className="text-xs text-slate-500">
+                    Jeder Spieler rät einmal pro Tipp-Runde
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setTop100GuessesPerPlayer((v) => Math.max(1, v - 1))
+                    }
+                    className="h-8 w-8 rounded-lg bg-slate-800 font-bold text-white hover:bg-slate-700"
+                  >
+                    -
+                  </button>
+                  <span className="w-12 text-center text-sm font-bold text-amber-300">
+                    {top100GuessesPerPlayer}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setTop100GuessesPerPlayer((v) => Math.min(100, v + 1))
+                    }
+                    className="h-8 w-8 rounded-lg bg-slate-800 font-bold text-white hover:bg-slate-700"
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-1.5 border-t border-slate-800/80 pt-3">
+                <p className="text-xs font-semibold text-slate-400">
+                  Enthaltene Listen ({quiz.config.lists.length}):
+                </p>
+                <div className="max-h-36 space-y-1 overflow-y-auto pr-1">
+                  {quiz.config.lists.map((lst, idx) => (
+                    <div
+                      key={lst.id}
+                      className="flex items-center justify-between gap-2 rounded-lg border border-slate-800/80 bg-slate-950/60 px-2.5 py-1.5 text-xs"
+                    >
+                      <span className="truncate font-medium text-slate-200">
+                        {idx + 1}. {lst.title} ({lst.items.length})
+                      </span>
+                      <span
+                        className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                          lst.reversePoints
+                            ? 'bg-purple-500/20 text-purple-300'
+                            : 'bg-amber-500/20 text-amber-300'
+                        }`}
+                      >
+                        {lst.reversePoints
+                          ? `#1 = 1 Pkt.`
+                          : `#1 = ${lst.items.length} Pkt.`}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                {quiz.config.lists.length > 1 && (
+                  <p className="text-[11px] text-amber-200/80">
+                    Bei mehreren Listen startet jede Liste mit einer zufälligen Person,
+                    die zuvor noch nicht zuerst geraten hat.
+                  </p>
+                )}
+              </div>
             </div>
           )}
         </div>

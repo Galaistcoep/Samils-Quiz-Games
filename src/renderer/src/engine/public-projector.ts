@@ -3,6 +3,7 @@ import type {
   PublicGameState,
   PublicJeopardyState,
   PublicScaleState,
+  PublicTop100State,
   PublicWeakestLinkState
 } from '@shared/game-state';
 import { formatScaleValue } from '@shared/schema';
@@ -12,6 +13,7 @@ import {
   getJeopardyBuzzerPoints
 } from './jeopardy-engine';
 import { getOrderedScaleRemainingItems } from './scale-engine';
+import { getRemainingGuessesByPlayer } from './top100-engine';
 
 /**
  * Converts the Moderator's authoritative session state into a strictly sanitized,
@@ -141,6 +143,45 @@ export function toPublicGameState(session: FullGameSession): PublicGameState {
     };
 
     return publicState;
+  }
+
+  if (session.mode === 'top_100') {
+    const list = session.data.lists[session.listIndex];
+    const activePlayer = session.players[session.activePlayerIndex] ?? null;
+    const revealedEntries = Object.values(session.guessedByEntryId)
+      .sort((a, b) => a.rank - b.rank)
+      .map((entry) =>
+        session.showDetailsOnCrowd ? entry : { ...entry, detail: undefined }
+      );
+
+    const publicTop100: PublicTop100State = {
+      mode: 'top_100',
+      quizTitle: session.quizTitle,
+      players: session.players,
+      activePlayerId: activePlayer?.id ?? null,
+      firstGuesserPlayerId: session.firstGuesserPlayerId,
+      listIndex: session.listIndex,
+      totalLists: session.data.lists.length,
+      listTitle: list?.title ?? '',
+      listSubtitle: list?.subtitle,
+      listSize: list?.items.length ?? 0,
+      reversePoints: Boolean(list?.reversePoints),
+      guessesPerPlayer: session.guessesPerPlayer,
+      guessRound: session.guessRound,
+      remainingGuessesByPlayerId: getRemainingGuessesByPlayer(session),
+      revealedEntries,
+      wrongGuesses: session.showWrongGuessesOnCrowd
+        ? session.wrongGuesses
+        : [],
+      showWrongGuessesOnCrowd: session.showWrongGuessesOnCrowd,
+      showDetailsOnCrowd: session.showDetailsOnCrowd,
+      lastActionFeedback: session.lastActionFeedback,
+      lastListResults: session.lastListResults,
+      timer: session.timer,
+      phase: session.phase
+    };
+
+    return publicTop100;
   }
 
   // weakest_link

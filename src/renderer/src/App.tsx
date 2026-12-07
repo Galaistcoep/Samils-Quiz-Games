@@ -3,6 +3,7 @@ import type { GameMode, QuizDocument } from '@shared/schema';
 import { CrowdShell } from './views/crowd/CrowdShell';
 import { JeopardyEditor } from './views/editors/JeopardyEditor';
 import { ScaleEditor } from './views/editors/ScaleEditor';
+import { Top100Editor } from './views/editors/Top100Editor';
 import { WeakestLinkEditor } from './views/editors/WeakestLinkEditor';
 import { HomeView } from './views/HomeView';
 import { LobbyView } from './views/LobbyView';
@@ -66,6 +67,15 @@ export const App: React.FC = () => {
         />
       );
     }
+    if (screen.mode === 'top_100') {
+      return (
+        <Top100Editor
+          existing={null}
+          onCancel={() => setScreen({ kind: 'home' })}
+          onSaved={() => setScreen({ kind: 'home' })}
+        />
+      );
+    }
     return (
       <WeakestLinkEditor
         existing={null}
@@ -89,6 +99,15 @@ export const App: React.FC = () => {
     if (quiz.config.mode === 'scale') {
       return (
         <ScaleEditor
+          existing={quiz}
+          onCancel={() => setScreen({ kind: 'home' })}
+          onSaved={() => setScreen({ kind: 'home' })}
+        />
+      );
+    }
+    if (quiz.config.mode === 'top_100') {
+      return (
+        <Top100Editor
           existing={quiz}
           onCancel={() => setScreen({ kind: 'home' })}
           onSaved={() => setScreen({ kind: 'home' })}
