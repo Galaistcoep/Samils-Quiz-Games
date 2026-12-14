@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowLeft,
   ArrowUp,
@@ -203,6 +204,24 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
       </header>
 
       <div className="mx-auto grid w-full max-w-6xl flex-1 grid-cols-1 gap-6 overflow-y-auto p-6 lg:grid-cols-12">
+        {!quiz.isComplete && (
+          <div className="flex items-start gap-3 rounded-2xl border border-amber-500/40 bg-amber-950/35 px-4 py-3 text-xs text-amber-100 lg:col-span-12">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+            <div>
+              <p className="font-bold text-amber-200">
+                Unvollständiges Quiz (Entwurf) — {quiz.missingFieldsCount} Feld
+                {quiz.missingFieldsCount === 1 ? '' : 'er'} fehlen noch
+              </p>
+              <p className="mt-0.5 text-amber-200/80">
+                {quiz.missingFieldIssues.length > 0
+                  ? `${quiz.missingFieldIssues.join(' • ')}. `
+                  : ''}
+                Du kannst das Spiel trotzdem zum Testen starten.
+              </p>
+            </div>
+          </div>
+        )}
+
         {/* Player Selection */}
         <div className="space-y-4 lg:col-span-7">
           <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">

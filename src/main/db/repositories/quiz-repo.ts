@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import {
   type GameMode,
+  type QuizCompletenessReport,
   type QuizConfig,
   QuizConfigSchema,
   type QuizDocument,
   type QuizSummary,
   type UpsertQuizInput,
   UpsertQuizInputSchema,
+  analyzeQuizCompleteness,
   countQuizQuestions,
   extractQuizMediaIds,
   migrateLegacyJeopardyConfig
@@ -33,31 +35,51 @@ export class QuizRepository {
     private readonly mediaRepo: MediaRepository
   ) {}
 
+  private computeSafeCompleteness(configJson: string): QuizCompletenessReport {
+    try {
+      const parsed = QuizConfigSchema.safeParse(
+        migrateLegacyJeopardyConfig(JSON.parse(configJson))
+      );
+      if (parsed.success) {
+        return analyzeQuizCompleteness(parsed.data);
+      }
+    } catch {
+      // Fall back to complete if historical JSON cannot be parsed here.
+    }
+    return { isComplete: true, missingFieldsCount: 0, issues: [] };
+  }
+
   listQuizzes(): QuizSummary[] {
     const rows = this.appDb.sqlite
       .prepare(
-        `SELECT id, title, description, author, game_mode, cover_media_id, question_count, created_at, updated_at
+        `SELECT id, title, description, author, game_mode, cover_media_id, config_json, question_count, created_at, updated_at
          FROM quizzes
          ORDER BY updated_at DESC`
       )
-      .all() as unknown as Omit<QuizRow, 'config_json'>[];
+      .all() as unknown as QuizRow[];
 
     const coverIds = rows
       .map((r) => r.cover_media_id)
       .filter((id): id is string => Boolean(id));
     const coverMap = this.mediaRepo.getMapByIds(coverIds);
 
-    return rows.map((row) => ({
-      id: row.id,
-      title: row.title,
-      description: row.description,
-      author: row.author,
-      gameMode: row.game_mode,
-      coverMedia: row.cover_media_id ? (coverMap[row.cover_media_id] ?? null) : null,
-      questionCount: row.question_count,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at
-    }));
+    return rows.map((row) => {
+      const report = this.computeSafeCompleteness(row.config_json);
+      return {
+        id: row.id,
+        title: row.title,
+        description: row.description,
+        author: row.author,
+        gameMode: row.game_mode,
+        coverMedia: row.cover_media_id ? (coverMap[row.cover_media_id] ?? null) : null,
+        questionCount: row.question_count,
+        isComplete: report.isComplete,
+        missingFieldsCount: report.missingFieldsCount,
+        missingFieldIssues: report.issues,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at
+      };
+    });
   }
 
   getQuizById(id: string): QuizDocument | null {
@@ -71,6 +93,7 @@ export class QuizRepository {
     );
     const mediaIds = extractQuizMediaIds(config, row.cover_media_id);
     const mediaMap = this.mediaRepo.getMapByIds(mediaIds);
+    const report = analyzeQuizCompleteness(config);
 
     return {
       id: row.id,
@@ -81,6 +104,9 @@ export class QuizRepository {
       coverMediaId: row.cover_media_id,
       coverMedia: row.cover_media_id ? (mediaMap[row.cover_media_id] ?? null) : null,
       questionCount: row.question_count,
+      isComplete: report.isComplete,
+      missingFieldsCount: report.missingFieldsCount,
+      missingFieldIssues: report.issues,
       config,
       mediaMap,
       createdAt: row.created_at,

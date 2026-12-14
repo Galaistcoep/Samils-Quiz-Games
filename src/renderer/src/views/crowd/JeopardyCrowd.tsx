@@ -3,6 +3,10 @@ import { motion } from 'motion/react';
 import { Bell, Flame, UserCheck } from 'lucide-react';
 import type { CrowdMediaCommand, PublicJeopardyState } from '@shared/game-state';
 import { StageMediaView } from '../../components/media/StageMediaView';
+import {
+  computeJeopardyClueMediaLayout,
+  type JeopardyClueMediaLayout
+} from '../../engine/jeopardy-media-layout';
 
 interface Props {
   state: PublicJeopardyState;
@@ -21,26 +25,28 @@ export const JeopardyCrowd: React.FC<Props> = ({ state, incomingCommand }) => {
     width: 1200,
     height: 600
   });
-  const [mediaBudgets, setMediaBudgets] = useState<{
-    promptMaxH: number | null;
-    answerMaxH: number | null;
-  }>({ promptMaxH: null, answerMaxH: null });
+  const [mediaLayout, setMediaLayout] = useState<JeopardyClueMediaLayout>({
+    isSplitLayout: false,
+    isShortWideQuestion: false,
+    promptVisualLayout: 'single',
+    promptVisualMaxH: null,
+    promptAudioSlim: false,
+    promptAudioReserveH: 0,
+    answerMediaMaxH: null
+  });
 
   const clue = state.phase === 'CLUE' ? state.activeClue : null;
+  const promptMediaList = [clue?.promptMedia, clue?.promptMedia2].filter(
+    (m) => m != null
+  );
+  const promptVisuals = promptMediaList.filter((m) => m.mediaType !== 'audio');
+  const promptAudios = promptMediaList.filter((m) => m.mediaType === 'audio');
   const hasAnswerBox = Boolean(
     clue?.answerRevealed && (clue.answerText || clue.answerMedia)
   );
-  const hasPromptMedia = Boolean(clue?.promptMedia);
+  const hasPromptMedia = promptMediaList.length > 0;
   const hasAnswerMedia = Boolean(clue?.answerMedia);
-  const hasAnyMedia = hasPromptMedia || hasAnswerMedia;
-  const isSplitLayout = hasAnswerBox && hasAnyMedia && stageSize.width >= 680;
-  const isShortWideQuestion =
-    !hasAnswerBox &&
-    hasPromptMedia &&
-    clue?.promptMedia?.mediaType !== 'audio' &&
-    Boolean(clue?.promptText) &&
-    stageSize.height < 380 &&
-    stageSize.width >= 700;
+  const { isSplitLayout, isShortWideQuestion } = mediaLayout;
 
   const measureLayout = useCallback(() => {
     const stageEl = stageRef.current;
@@ -56,11 +62,6 @@ export const JeopardyCrowd: React.FC<Props> = ({ state, incomingCommand }) => {
     );
 
     if (!clue || state.phase !== 'CLUE') {
-      setMediaBudgets((prev) =>
-        prev.promptMaxH === null && prev.answerMaxH === null
-          ? prev
-          : { promptMaxH: null, answerMaxH: null }
-      );
       return;
     }
 
@@ -97,79 +98,32 @@ export const JeopardyCrowd: React.FC<Props> = ({ state, incomingCommand }) => {
       ? answerTextRef.current.getBoundingClientRect().height
       : 0;
 
-    const splitActive =
-      Boolean(clue.answerRevealed && (clue.answerText || clue.answerMedia)) &&
-      Boolean(clue.promptMedia || clue.answerMedia) &&
-      nextW >= 680;
-    const shortWideActive =
-      !Boolean(clue.answerRevealed && (clue.answerText || clue.answerMedia)) &&
-      Boolean(clue.promptMedia) &&
-      clue.promptMedia?.mediaType !== 'audio' &&
-      Boolean(clue.promptText) &&
-      nextH < 380 &&
-      nextW >= 700;
-
-    let promptMaxH: number | null = null;
-    let answerMaxH: number | null = null;
-
-    if (shortWideActive) {
-      promptMaxH = Math.max(96, Math.floor(bodyAvailH - 6));
-    } else if (splitActive) {
-      const panelPadV = nextH < 520 ? 30 : 48;
-      const colInnerGap = nextH < 520 ? 10 : 14;
-
-      if (clue.promptMedia) {
-        promptMaxH = Math.max(
-          88,
-          Math.floor(
-            bodyAvailH -
-              panelPadV -
-              pTextH -
-              (pTextH > 0 ? colInnerGap : 0)
-          )
-        );
-      }
-      if (clue.answerMedia) {
-        answerMaxH = Math.max(
-          88,
-          Math.floor(
-            bodyAvailH -
-              panelPadV -
-              aTextH -
-              (aTextH > 0 ? colInnerGap : 0)
-          )
-        );
-      }
-    } else {
-      const answerShown = Boolean(
+    const nextLayout = computeJeopardyClueMediaLayout({
+      stageWidth: nextW,
+      stageHeight: nextH,
+      bodyAvailH,
+      bodyGap,
+      promptTextH: pTextH,
+      answerTextH: aTextH,
+      hasPromptText: Boolean(clue.promptText),
+      hasAnswerBox: Boolean(
         clue.answerRevealed && (clue.answerText || clue.answerMedia)
-      );
-      if (!answerShown) {
-        if (clue.promptMedia) {
-          promptMaxH = Math.max(
-            96,
-            Math.floor(bodyAvailH - pTextH - (pTextH > 0 ? bodyGap : 0) - 4)
-          );
-        }
-      } else {
-        const answerPanelChrome = 40;
-        const nonMediaH = pTextH + aTextH + answerPanelChrome + bodyGap * 2;
-        const mediaBudget = Math.max(120, Math.floor(bodyAvailH - nonMediaH));
-        if (clue.promptMedia && clue.answerMedia) {
-          promptMaxH = Math.max(84, Math.floor(mediaBudget * 0.48));
-          answerMaxH = Math.max(84, Math.floor(mediaBudget * 0.48));
-        } else if (clue.promptMedia) {
-          promptMaxH = Math.max(88, mediaBudget);
-        } else if (clue.answerMedia) {
-          answerMaxH = Math.max(88, mediaBudget);
-        }
-      }
-    }
+      ),
+      promptMediaTypes: [clue.promptMedia, clue.promptMedia2]
+        .filter((m) => m != null)
+        .map((m) => m.mediaType),
+      answerMediaType: clue.answerMedia ? clue.answerMedia.mediaType : null
+    });
 
-    setMediaBudgets((prev) =>
-      prev.promptMaxH === promptMaxH && prev.answerMaxH === answerMaxH
+    setMediaLayout((prev) =>
+      prev.isSplitLayout === nextLayout.isSplitLayout &&
+      prev.isShortWideQuestion === nextLayout.isShortWideQuestion &&
+      prev.promptVisualLayout === nextLayout.promptVisualLayout &&
+      prev.promptVisualMaxH === nextLayout.promptVisualMaxH &&
+      prev.promptAudioSlim === nextLayout.promptAudioSlim &&
+      prev.answerMediaMaxH === nextLayout.answerMediaMaxH
         ? prev
-        : { promptMaxH, answerMaxH }
+        : nextLayout
     );
   }, [clue, state.phase]);
 
@@ -286,7 +240,7 @@ export const JeopardyCrowd: React.FC<Props> = ({ state, incomingCommand }) => {
         ) : (
           <motion.div
             ref={cardRef}
-            key={`${clue.categoryName}-${clue.points}-${clue.promptText}`}
+            key={`${clue.categoryName}-${clue.points}-${clue.promptText}-${clue.promptMedia?.id ?? ''}-${clue.promptMedia2?.id ?? ''}`}
             initial={{ scale: 0.94, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
             transition={{ duration: 0.25 }}
@@ -423,8 +377,8 @@ export const JeopardyCrowd: React.FC<Props> = ({ state, incomingCommand }) => {
                     className={`w-full shrink-0 ${
                       isShortWideQuestion
                         ? 'max-h-[75cqh] overflow-y-auto px-1'
-                        : hasPromptMedia && clue.promptMedia?.mediaType !== 'audio'
-                          ? 'max-h-[34cqh] overflow-y-auto px-1'
+                        : promptVisuals.length > 0
+                          ? 'max-h-[30cqh] overflow-y-auto px-1'
                           : ''
                     }`}
                   >
@@ -445,15 +399,55 @@ export const JeopardyCrowd: React.FC<Props> = ({ state, incomingCommand }) => {
                   </div>
                 )}
 
-                {clue.promptMedia && (
-                  <div className="flex min-h-0 w-full items-center justify-center">
-                    <StageMediaView
-                      asset={clue.promptMedia}
-                      isCrowdStage
-                      incomingCommand={incomingCommand}
-                      maxHeightPx={mediaBudgets.promptMaxH}
-                      compact={stageSize.height < 520}
-                    />
+                {hasPromptMedia && (
+                  <div className="flex min-h-0 w-full flex-col items-center justify-center gap-2">
+                    {promptVisuals.length > 0 && (
+                      <div
+                        className={
+                          promptVisuals.length === 2
+                            ? mediaLayout.promptVisualLayout === 'side-by-side'
+                              ? 'grid w-full grid-cols-2 items-center gap-2.5'
+                              : 'flex w-full flex-col items-center gap-2'
+                            : 'flex w-full items-center justify-center'
+                        }
+                      >
+                        {promptVisuals.map((asset) => (
+                          <div
+                            key={asset.id}
+                            className="flex min-h-0 w-full items-center justify-center"
+                          >
+                            <StageMediaView
+                              asset={asset}
+                              isCrowdStage
+                              incomingCommand={incomingCommand}
+                              maxHeightPx={mediaLayout.promptVisualMaxH}
+                              compact={stageSize.height < 520}
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {promptAudios.length > 0 && (
+                      <div
+                        className={
+                          promptAudios.length === 2
+                            ? 'flex w-full flex-wrap items-center justify-center gap-2'
+                            : 'flex w-full items-center justify-center'
+                        }
+                      >
+                        {promptAudios.map((asset) => (
+                          <StageMediaView
+                            key={asset.id}
+                            asset={asset}
+                            isCrowdStage
+                            incomingCommand={incomingCommand}
+                            compact={stageSize.height < 520}
+                            slimAudio={mediaLayout.promptAudioSlim}
+                          />
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -493,7 +487,7 @@ export const JeopardyCrowd: React.FC<Props> = ({ state, incomingCommand }) => {
                         asset={clue.answerMedia}
                         isCrowdStage
                         incomingCommand={incomingCommand}
-                        maxHeightPx={mediaBudgets.answerMaxH}
+                        maxHeightPx={mediaLayout.answerMediaMaxH}
                         compact={stageSize.height < 520}
                       />
                     </div>

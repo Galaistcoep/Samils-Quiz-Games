@@ -93,21 +93,17 @@ export const WeakestLinkModerator: React.FC<Props> = ({ session }) => {
 
         if (e.key === 'r' || e.key === 'R') {
           e.preventDefault();
-          updateSession(
-            (prev) =>
-              prev.mode === 'weakest_link'
-                ? answerFinalQuestion(prev, true)
-                : prev,
-            { sfx: 'correct' }
+          updateSession((prev) =>
+            prev.mode === 'weakest_link'
+              ? answerFinalQuestion(prev, true)
+              : prev
           );
         } else if (e.key === 'f' || e.key === 'F') {
           e.preventDefault();
-          updateSession(
-            (prev) =>
-              prev.mode === 'weakest_link'
-                ? answerFinalQuestion(prev, false)
-                : prev,
-            { sfx: 'wrong' }
+          updateSession((prev) =>
+            prev.mode === 'weakest_link'
+              ? answerFinalQuestion(prev, false)
+              : prev
           );
         }
         return;
@@ -965,12 +961,10 @@ export const WeakestLinkModerator: React.FC<Props> = ({ session }) => {
                 <button
                   type="button"
                   onClick={() =>
-                    updateSession(
-                      (prev) =>
-                        prev.mode === 'weakest_link'
-                          ? answerFinalQuestion(prev, true)
-                          : prev,
-                      { sfx: 'correct' }
+                    updateSession((prev) =>
+                      prev.mode === 'weakest_link'
+                        ? answerFinalQuestion(prev, true)
+                        : prev
                     )
                   }
                   className="flex items-center justify-center gap-2 rounded-2xl bg-emerald-600 py-4 text-base font-black text-white shadow-lg shadow-emerald-600/20 hover:bg-emerald-500"
@@ -982,12 +976,10 @@ export const WeakestLinkModerator: React.FC<Props> = ({ session }) => {
                 <button
                   type="button"
                   onClick={() =>
-                    updateSession(
-                      (prev) =>
-                        prev.mode === 'weakest_link'
-                          ? answerFinalQuestion(prev, false)
-                          : prev,
-                      { sfx: 'wrong' }
+                    updateSession((prev) =>
+                      prev.mode === 'weakest_link'
+                        ? answerFinalQuestion(prev, false)
+                        : prev
                     )
                   }
                   className="flex items-center justify-center gap-2 rounded-2xl bg-rose-600 py-4 text-base font-black text-white shadow-lg shadow-rose-600/20 hover:bg-rose-500"
@@ -1411,7 +1403,9 @@ export const WeakestLinkModerator: React.FC<Props> = ({ session }) => {
               </span>
             )}
             <p className="text-2xl font-extrabold leading-snug text-white">
-              {currentQ.promptText}
+              {currentQ.promptText.trim() || (
+                <span className="italic text-slate-400">(Fragetext noch leer)</span>
+              )}
             </p>
             {qMedia && (
               <StageMediaView
@@ -1447,7 +1441,9 @@ export const WeakestLinkModerator: React.FC<Props> = ({ session }) => {
               </button>
             </div>
             <p className="mt-1.5 text-xl font-black text-emerald-100">
-              {currentQ.answerText}
+              {currentQ.answerText.trim() || (
+                <span className="italic text-emerald-300/60">(Antwort noch leer)</span>
+              )}
             </p>
           </div>
 

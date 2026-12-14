@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   Calculator,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Film,
@@ -13,14 +15,19 @@ import {
   Trash2,
   Trophy
 } from 'lucide-react';
-import type {
-  MediaAssetRef,
-  QuizDocument,
-  WeakestLinkQuestion,
-  WeakestLinkQuizData,
-  WeakestLinkTieBreaker
+import {
+  analyzeQuizCompleteness,
+  type MediaAssetRef,
+  type QuizDocument,
+  type WeakestLinkQuestion,
+  type WeakestLinkQuizData,
+  type WeakestLinkTieBreaker
 } from '@shared/schema';
 import { MediaPicker } from '../../components/media/MediaPicker';
+import {
+  UnsavedChangesModal,
+  serializeEditorSnapshot
+} from '../../components/UnsavedChangesModal';
 import { calculateMinQuestionsNeeded } from '../../engine/weakest-link-engine';
 
 function uid(): string {
@@ -119,7 +126,7 @@ export const WeakestLinkEditor: React.FC<WeakestLinkEditorProps> = ({
 
   const handleQuickAddFinal = (e: React.FormEvent): void => {
     e.preventDefault();
-    if (!quickFinalPrompt.trim() || !quickFinalAnswer.trim()) return;
+    if (!quickFinalPrompt.trim() && !quickFinalAnswer.trim()) return;
     const newQ: WeakestLinkQuestion = {
       id: uid(),
       category: quickFinalCat.trim() || undefined,
@@ -177,9 +184,34 @@ export const WeakestLinkEditor: React.FC<WeakestLinkEditorProps> = ({
     return asset.id;
   };
 
+  const completeness = useMemo(() => analyzeQuizCompleteness(data), [data]);
+  const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
+
+  const currentSnapshot = useMemo(
+    () =>
+      serializeEditorSnapshot({
+        title,
+        description,
+        author,
+        coverMediaId: coverMedia?.id ?? null,
+        data
+      }),
+    [title, description, author, coverMedia?.id, data]
+  );
+  const initialSnapshotRef = useRef<string>(currentSnapshot);
+  const hasUnsavedChanges = currentSnapshot !== initialSnapshotRef.current;
+
+  const handleCancelClick = (): void => {
+    if (hasUnsavedChanges) {
+      setShowLeaveConfirm(true);
+    } else {
+      onCancel();
+    }
+  };
+
   const handleQuickAdd = (e: React.FormEvent): void => {
     e.preventDefault();
-    if (!quickPrompt.trim() || !quickAnswer.trim()) return;
+    if (!quickPrompt.trim() && !quickAnswer.trim()) return;
     const newQ: WeakestLinkQuestion = {
       id: uid(),
       category: quickCat.trim() || undefined,
@@ -189,6 +221,16 @@ export const WeakestLinkEditor: React.FC<WeakestLinkEditorProps> = ({
     setData((prev) => ({ ...prev, questions: [...prev.questions, newQ] }));
     setQuickPrompt('');
     setQuickAnswer('');
+  };
+
+  const addEmptyQuestion = (): void => {
+    const newQ: WeakestLinkQuestion = {
+      id: uid(),
+      promptText: '',
+      answerText: ''
+    };
+    setData((prev) => ({ ...prev, questions: [...prev.questions, newQ] }));
+    setExpandedId(newQ.id);
   };
 
   const updateQuestion = (
@@ -223,17 +265,6 @@ export const WeakestLinkEditor: React.FC<WeakestLinkEditorProps> = ({
       setError('Bitte gib einen Titel für das Quiz ein.');
       return;
     }
-    if (data.questions.length === 0) {
-      setError('Mindestens eine Frage ist erforderlich.');
-      return;
-    }
-    for (const q of data.questions) {
-      if (!q.promptText.trim() || !q.answerText.trim()) {
-        setError('Alle Fragen benötigen einen Fragetext und eine Antwort.');
-        setExpandedId(q.id);
-        return;
-      }
-    }
 
     setSaving(true);
     try {
@@ -255,10 +286,10 @@ export const WeakestLinkEditor: React.FC<WeakestLinkEditorProps> = ({
 
   return (
     <div className="flex h-full flex-col bg-slate-950">
-      <header className="flex items-center justify-between border-b border-slate-800 bg-slate-900/80 px-6 py-3.5">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-900/80 px-6 py-3.5">
         <div className="flex items-center gap-3">
           <button
-            onClick={onCancel}
+            onClick={handleCancelClick}
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700"
           >
             <ArrowLeft className="h-4 w-4" />
@@ -274,15 +305,46 @@ export const WeakestLinkEditor: React.FC<WeakestLinkEditorProps> = ({
           </div>
         </div>
 
-        <button
-          onClick={() => void handleSave()}
-          disabled={saving}
-          className="inline-flex items-center gap-2 rounded-xl bg-rose-600 px-5 py-2 text-xs font-bold text-white shadow-lg shadow-rose-600/25 hover:bg-rose-500 disabled:opacity-50"
-        >
-          <Save className="h-4 w-4" />
-          {saving ? 'Speichert…' : 'Quiz speichern'}
-        </button>
+        <div className="flex items-center gap-2.5">
+          {completeness.isComplete ? (
+            <span className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/15 px-3 py-1.5 text-xs font-bold text-emerald-300">
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              Vollständig
+            </span>
+          ) : (
+            <span
+              title={completeness.issues.join(' • ')}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-bold text-amber-300"
+            >
+              <AlertTriangle className="h-3.5 w-3.5" />
+              Entwurf • {completeness.missingFieldsCount} offen
+            </span>
+          )}
+
+          <button
+            onClick={() => void handleSave()}
+            disabled={saving}
+            className="inline-flex items-center gap-2 rounded-xl bg-rose-600 px-5 py-2 text-xs font-bold text-white shadow-lg shadow-rose-600/25 hover:bg-rose-500 disabled:opacity-50"
+          >
+            <Save className="h-4 w-4" />
+            {saving
+              ? 'Speichert…'
+              : completeness.isComplete
+                ? 'Quiz speichern'
+                : 'Entwurf speichern'}
+          </button>
+        </div>
       </header>
+
+      {!completeness.isComplete && (
+        <div className="flex items-center gap-2 border-b border-amber-500/25 bg-amber-950/35 px-6 py-2 text-xs text-amber-200">
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+          <span>
+            Noch unvollständig ({completeness.issues.join(' • ')}) — kann jederzeit als
+            Entwurf gespeichert und getestet werden.
+          </span>
+        </div>
+      )}
 
       {error && (
         <div className="border-b border-rose-500/30 bg-rose-950/60 px-6 py-2.5 text-xs font-medium text-rose-200">
@@ -553,7 +615,7 @@ export const WeakestLinkEditor: React.FC<WeakestLinkEditorProps> = ({
             />
             <button
               type="submit"
-              disabled={!quickPrompt.trim() || !quickAnswer.trim()}
+              disabled={!quickPrompt.trim() && !quickAnswer.trim()}
               className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-rose-600 px-3 py-2 text-xs font-bold text-white hover:bg-rose-500 disabled:opacity-40 sm:col-span-2"
             >
               <Plus className="h-4 w-4" />
@@ -564,17 +626,32 @@ export const WeakestLinkEditor: React.FC<WeakestLinkEditorProps> = ({
 
         {/* Questions Pool */}
         <div className="space-y-2.5">
-          <h2 className="text-sm font-bold text-slate-200">
-            Fragen-Pool ({data.questions.length} Fragen)
-          </h2>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-bold text-slate-200">
+              Fragen-Pool ({data.questions.length} Fragen)
+            </h2>
+            <button
+              type="button"
+              onClick={addEmptyQuestion}
+              className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Leere Frage
+            </button>
+          </div>
 
           {data.questions.map((q, idx) => {
             const isExpanded = expandedId === q.id;
             const pMedia = q.promptMediaId ? mediaMap[q.promptMediaId] : null;
+            const isIncomplete =
+              (!q.promptText.trim() && !q.promptMediaId) ||
+              (!q.answerText.trim() && !q.answerMediaId);
             return (
               <div
                 key={q.id}
-                className="rounded-2xl border border-slate-800 bg-slate-900/70 overflow-hidden"
+                className={`rounded-2xl border bg-slate-900/70 overflow-hidden ${
+                  isIncomplete ? 'border-amber-500/40' : 'border-slate-800'
+                }`}
               >
                 <div
                   onClick={() => setExpandedId(isExpanded ? null : q.id)}
@@ -584,6 +661,11 @@ export const WeakestLinkEditor: React.FC<WeakestLinkEditorProps> = ({
                     <span className="w-7 text-xs font-bold text-slate-500">
                       #{idx + 1}
                     </span>
+                    {isIncomplete && (
+                      <span className="shrink-0 rounded-md bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-300">
+                        Unvollständig
+                      </span>
+                    )}
                     {q.category && (
                       <span className="rounded-md bg-slate-800 px-2 py-0.5 text-[11px] font-semibold text-rose-300">
                         {q.category}
@@ -608,7 +690,7 @@ export const WeakestLinkEditor: React.FC<WeakestLinkEditorProps> = ({
                     onClick={(e) => e.stopPropagation()}
                   >
                     <span className="mr-2 hidden max-w-[180px] truncate text-xs text-emerald-400 sm:inline">
-                      ✓ {q.answerText}
+                      {q.answerText ? `✓ ${q.answerText}` : '⚠ Keine Antwort'}
                     </span>
                     <button
                       type="button"
@@ -830,7 +912,7 @@ export const WeakestLinkEditor: React.FC<WeakestLinkEditorProps> = ({
             />
             <button
               type="submit"
-              disabled={!quickFinalPrompt.trim() || !quickFinalAnswer.trim()}
+              disabled={!quickFinalPrompt.trim() && !quickFinalAnswer.trim()}
               className="inline-flex items-center justify-center gap-1 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-bold text-white hover:bg-indigo-500 disabled:opacity-50 sm:col-span-1"
             >
               <Plus className="h-4 w-4" />
@@ -891,6 +973,20 @@ export const WeakestLinkEditor: React.FC<WeakestLinkEditorProps> = ({
           )}
         </div>
       </div>
+
+      <UnsavedChangesModal
+        open={showLeaveConfirm}
+        saving={saving}
+        onStay={() => setShowLeaveConfirm(false)}
+        onDiscard={() => {
+          setShowLeaveConfirm(false);
+          onCancel();
+        }}
+        onSaveAndLeave={() => {
+          setShowLeaveConfirm(false);
+          void handleSave();
+        }}
+      />
     </div>
   );
 };

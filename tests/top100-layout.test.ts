@@ -1,41 +1,31 @@
 import { describe, expect, it } from 'vitest';
-import { computeTop100GridLayout } from '../src/renderer/src/engine/top100-layout';
+import {
+  computeTop100BoardLayout,
+  computeTop100SlotTypography,
+  estimateTop100TextWidth
+} from '../src/renderer/src/engine/top100-layout';
 
-function makeEntries(count: number) {
-  return Array.from({ length: count }, (_, idx) => ({
-    rank: idx + 1,
-    label:
-      idx % 5 === 0
-        ? `Längerer Beispiel-Eintrag Nummer ${idx + 1} mit Zusatz`
-        : `Eintrag ${idx + 1}`,
-    detail: idx % 3 === 0 ? `${100 - idx} Mio.` : undefined
-  }));
-}
-
-describe('Top 100 Dynamic Crowd Grid Layout', () => {
-  const counts = [0, 1, 5, 15, 40, 70, 100];
+describe('Top 100 Fixed Equal-Slot Board Layout', () => {
+  const slotCounts = [10, 20, 50, 100];
   const viewports = [
-    { name: '1920x1080', width: 1860, height: 820 },
-    { name: '1280x720', width: 1220, height: 500 },
-    { name: '900x600', width: 840, height: 340 }
+    { name: '1920x1080', width: 1890, height: 880 },
+    { name: '1280x720', width: 1250, height: 530 },
+    { name: '900x600', width: 860, height: 360 }
   ];
 
   for (const vp of viewports) {
-    it(`fits 0..100 revealed items inside ${vp.name} viewport bounds without overflow`, () => {
-      for (const count of counts) {
-        const entries = makeEntries(count);
-        const layout = computeTop100GridLayout({
+    it(`fits 10..100 equal slots cleanly inside ${vp.name} viewport without skinny columns or overflow`, () => {
+      for (const totalSlots of slotCounts) {
+        const layout = computeTop100BoardLayout({
           containerWidth: vp.width,
           containerHeight: vp.height,
-          entries
+          totalSlots,
+          hasDetails: true
         });
 
         expect(layout.fitsWithoutClipping).toBe(true);
-
-        if (count === 0) {
-          expect(layout.rows).toBe(0);
-          continue;
-        }
+        expect(layout.columns * layout.rows).toBeGreaterThanOrEqual(totalSlots);
+        expect(layout.cellWidth).toBeGreaterThanOrEqual(150);
 
         const totalGridWidth =
           layout.columns * layout.cellWidth +
@@ -46,8 +36,59 @@ describe('Top 100 Dynamic Crowd Grid Layout', () => {
 
         expect(totalGridWidth).toBeLessThanOrEqual(vp.width);
         expect(totalGridHeight).toBeLessThanOrEqual(vp.height);
-        expect(layout.columns * layout.rows).toBeGreaterThanOrEqual(count);
+
+        // On 16:9 screens with 100 entries, grid stays 4 or 5 wide columns (never 8 skinny cols)
+        if (totalSlots === 100 && vp.width >= 1200) {
+          expect(layout.columns).toBeGreaterThanOrEqual(4);
+          expect(layout.columns).toBeLessThanOrEqual(5);
+        }
       }
     });
   }
+
+  it('auto-shrinks or switches to 2-line per-slot typography so long names and details never get cut off', () => {
+    const shortSlot = computeTop100SlotTypography({
+      label: 'Belarus',
+      detail: '9,2 Mio.',
+      availableTextWidth: 190,
+      rowHeight: 24,
+      padY: 2,
+      baseLabelFontSize: 12,
+      baseDetailFontSize: 10,
+      stackedMode: false
+    });
+    expect(shortSlot.labelFontSize).toBe(12);
+    expect(shortSlot.useTwoLines).toBe(false);
+
+    const longInlineSlot = computeTop100SlotTypography({
+      label: 'Demokratische Republik Kongo',
+      detail: '99,0 Mio. Einwohner',
+      availableTextWidth: 165,
+      rowHeight: 24,
+      padY: 2,
+      baseLabelFontSize: 12,
+      baseDetailFontSize: 10,
+      stackedMode: false
+    });
+    expect(longInlineSlot.labelFontSize).toBeLessThan(12);
+
+    const stackedTallSlot = computeTop100SlotTypography({
+      label: 'Vereinigte Staaten von Amerika',
+      detail: '335 Millionen Einwohner',
+      availableTextWidth: 190,
+      rowHeight: 38,
+      padY: 4,
+      baseLabelFontSize: 14,
+      baseDetailFontSize: 11.5,
+      stackedMode: true
+    });
+    expect(stackedTallSlot.useTwoLines).toBe(true);
+    expect(
+      estimateTop100TextWidth(
+        '335 Millionen Einwohner',
+        stackedTallSlot.detailFontSize,
+        false
+      )
+    ).toBeLessThanOrEqual(190);
+  });
 });

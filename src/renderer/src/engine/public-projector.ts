@@ -47,6 +47,9 @@ export function toPublicGameState(session: FullGameSession): PublicGameState {
           promptMedia: found.clue.promptMediaId
             ? (session.mediaMap[found.clue.promptMediaId] ?? null)
             : null,
+          promptMedia2: found.clue.promptMedia2Id
+            ? (session.mediaMap[found.clue.promptMedia2Id] ?? null)
+            : null,
           answerRevealed: revealed,
           answerText: revealed ? found.clue.answerText : null,
           answerMedia:
@@ -96,9 +99,9 @@ export function toPublicGameState(session: FullGameSession): PublicGameState {
       activePlayerId: activePlayer?.id ?? null,
       roundIndex: session.roundIndex,
       totalRounds: session.data.rounds.length,
-      roundTitle: round?.title ?? '',
-      topLabel: round?.topLabel ?? 'Höher',
-      bottomLabel: round?.bottomLabel ?? 'Tiefer',
+      roundTitle: round?.title?.trim() || '',
+      topLabel: round?.topLabel?.trim() || 'Höher',
+      bottomLabel: round?.bottomLabel?.trim() || 'Tiefer',
       showPlacedValues: session.showPlacedValues,
       totalRoundItems: round?.items.length ?? session.placedItems.length,
       placedItems: session.placedItems.map((item) => {

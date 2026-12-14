@@ -279,6 +279,7 @@ export interface PublicJeopardyState {
     activeBuzzerPlayerId: string | null;
     promptText: string;
     promptMedia: MediaAssetRef | null;
+    promptMedia2: MediaAssetRef | null;
     answerRevealed: boolean;
     answerText: string | null;        // null until answerRevealed === true
     answerMedia: MediaAssetRef | null; // null until answerRevealed === true

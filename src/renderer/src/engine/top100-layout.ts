@@ -1,17 +1,12 @@
-export interface Top100GridEntryInput {
-  rank: number;
-  label: string;
-  detail?: string;
-}
-
-export interface Top100GridLayoutInput {
+export interface Top100BoardLayoutInput {
   containerWidth: number;
   containerHeight: number;
-  entries: Top100GridEntryInput[];
+  totalSlots: number;
+  hasDetails?: boolean;
   tightnessLevel?: number;
 }
 
-export interface Top100GridLayout {
+export interface Top100BoardLayout {
   columns: number;
   rows: number;
   gapX: number;
@@ -20,19 +15,32 @@ export interface Top100GridLayout {
   rowHeight: number;
   padX: number;
   padY: number;
+  rankBadgeWidth: number;
   rankFontSize: number;
-  labelFontSize: number;
-  metaFontSize: number;
-  showDetail: boolean;
-  showAvatar: boolean;
-  singleLineLabel: boolean;
-  compactMode: boolean;
+  baseLabelFontSize: number;
+  baseDetailFontSize: number;
+  avatarSize: number;
+  stackedMode: boolean;
   fitsWithoutClipping: boolean;
 }
 
-const FONT_STEPS = [
-  20, 18.5, 17, 16, 15, 14, 13, 12, 11.5, 11, 10.5, 10, 9.5, 9, 8.5, 8
-];
+export interface Top100SlotTypographyInput {
+  label: string;
+  detail?: string;
+  availableTextWidth: number;
+  rowHeight: number;
+  padY: number;
+  baseLabelFontSize: number;
+  baseDetailFontSize: number;
+  stackedMode: boolean;
+}
+
+export interface Top100SlotTypography {
+  labelFontSize: number;
+  detailFontSize: number;
+  useTwoLines: boolean;
+  labelLineClamp: number;
+}
 
 function clamp(min: number, max: number, value: number): number {
   return Math.max(min, Math.min(max, value));
@@ -42,141 +50,135 @@ function roundHalf(value: number): number {
   return Math.round(value * 2) / 2;
 }
 
-function estimateSingleRowWrappedLines(
+/**
+ * Estimates single-line text pixel width conservatively (slightly generous for
+ * uppercase / wide Latin glyphs so per-slot auto-shrinking prevents clipping).
+ */
+export function estimateTop100TextWidth(
   text: string,
-  maxWidth: number,
-  fontSize: number
+  fontSize: number,
+  bold: boolean
 ): number {
   const trimmed = text.trim();
-  if (!trimmed) return 1;
-  const charW = Math.max(3.8, fontSize * 0.56);
-  const charsPerLine = Math.max(4, Math.floor(maxWidth / charW));
-  return Math.max(1, Math.ceil(trimmed.length / charsPerLine));
+  if (!trimmed) return 0;
+  return trimmed.length * fontSize * (bold ? 0.6 : 0.54);
 }
 
 /**
- * Computes a responsive column-major grid layout for the Top 100 Crowd board so
- * anywhere from 1 to 100 revealed entries fit cleanly inside the viewport without
- * scrollbars or out-of-bounds overflow.
+ * Computes an equal-sized column-major fixed board layout for ranks #1..#N so all
+ * slots stay visible in stable positions without overflowing the Crowd viewport.
  */
-export function computeTop100GridLayout(
-  input: Top100GridLayoutInput
-): Top100GridLayout {
-  const innerW = Math.max(240, Math.floor(input.containerWidth) - 8);
-  const innerH = Math.max(140, Math.floor(input.containerHeight) - 8);
-  const count = input.entries.length;
+export function computeTop100BoardLayout(
+  input: Top100BoardLayoutInput
+): Top100BoardLayout {
+  const innerW = Math.max(240, Math.floor(input.containerWidth) - 4);
+  const innerH = Math.max(160, Math.floor(input.containerHeight) - 4);
+  const totalSlots = Math.max(0, Math.floor(input.totalSlots));
   const tightness = clamp(0, 8, Math.floor(input.tightnessLevel ?? 0));
+  const hasDetails = Boolean(input.hasDetails);
 
-  if (count === 0) {
+  if (totalSlots === 0) {
     return {
       columns: 1,
       rows: 0,
-      gapX: 12,
-      gapY: 10,
-      cellWidth: Math.min(innerW, 760),
+      gapX: 10,
+      gapY: 8,
+      cellWidth: Math.min(innerW, 720),
       rowHeight: innerH,
-      padX: 16,
-      padY: 12,
-      rankFontSize: 18,
-      labelFontSize: 18,
-      metaFontSize: 13,
-      showDetail: true,
-      showAvatar: true,
-      singleLineLabel: false,
-      compactMode: false,
+      padX: 12,
+      padY: 8,
+      rankBadgeWidth: 40,
+      rankFontSize: 15,
+      baseLabelFontSize: 18,
+      baseDetailFontSize: 13,
+      avatarSize: 20,
+      stackedMode: hasDetails,
       fitsWithoutClipping: true
     };
   }
 
-  const tightScale = Math.pow(0.92, tightness);
-  const hasAnyDetail = input.entries.some((e) => Boolean(e.detail?.trim()));
-  const minCellWidth = count >= 55 ? 72 : count >= 25 ? 104 : 140;
+  const minColWidth = totalSlots >= 50 ? 155 : 190;
   const maxCols = Math.min(
-    count,
-    Math.max(1, Math.floor(innerW / minCellWidth))
+    totalSlots,
+    Math.max(1, Math.floor(innerW / minColWidth))
   );
+  const tightScale = Math.pow(0.93, tightness);
 
   let bestScore = -Infinity;
-  let bestFitting: Top100GridLayout | null = null;
-  let bestFallbackOverflow = Infinity;
-  let bestFallback: Top100GridLayout | null = null;
+  let bestLayout: Top100BoardLayout | null = null;
 
   for (let cols = 1; cols <= maxCols; cols += 1) {
-    const rows = Math.ceil(count / cols);
-    const rawGapX = cols <= 1 ? 0 : cols <= 3 ? 14 : cols <= 6 ? 10 : 6;
+    const rows = Math.ceil(totalSlots / cols);
+    const rawGapX = cols <= 1 ? 0 : cols <= 3 ? 10 : cols <= 5 ? 6 : 4;
     const gapX =
       cols <= 1
         ? 0
-        : Math.min(rawGapX, Math.floor((innerW * 0.14) / (cols - 1)));
-    const rawGapY = rows <= 4 ? 10 : rows <= 8 ? 7 : rows <= 12 ? 5 : 3;
+        : Math.min(rawGapX, Math.floor((innerW * 0.1) / (cols - 1)));
+    const rawGapY =
+      rows <= 6 ? 8 : rows <= 12 ? 5 : rows <= 20 ? 3 : 2;
     const gapY =
       rows <= 1
         ? 0
-        : Math.min(rawGapY, Math.floor((innerH * 0.14) / (rows - 1)));
+        : Math.min(rawGapY, Math.floor((innerH * 0.12) / (rows - 1)));
 
-    const rawCellWidth = Math.floor((innerW - gapX * (cols - 1)) / cols);
-    const cellWidth =
-      cols === 1
-        ? Math.min(rawCellWidth, 860)
-        : cols === 2
-          ? Math.min(rawCellWidth, 620)
-          : rawCellWidth;
-    const maxRowHeight = Math.floor((innerH - gapY * (rows - 1)) / rows);
+    const cellWidth = Math.floor((innerW - gapX * (cols - 1)) / cols);
+    const rowHeight = Math.floor((innerH - gapY * (rows - 1)) / rows);
 
-    if (cellWidth < 68 || maxRowHeight < 14) continue;
+    if (rowHeight < 13) continue;
 
-    for (const baseFont of FONT_STEPS) {
-      const labelFontSize = roundHalf(Math.max(7.5, baseFont * tightScale));
-      const rankFontSize = roundHalf(
-        Math.max(7.5, labelFontSize * (cols >= 7 ? 0.92 : 0.96))
-      );
-      const metaFontSize = roundHalf(Math.max(7, labelFontSize * 0.8));
+    const stackedMode = hasDetails && rowHeight >= 32 && cellWidth >= 175;
+    const padY = clamp(1, 8, Math.floor(rowHeight * 0.12));
+    const padX = clamp(5, 12, Math.round(cellWidth * 0.032));
+    const usableRowH = Math.max(8, rowHeight - padY * 2 - 2);
 
-      const padY = clamp(1, 12, Math.floor(maxRowHeight * 0.14));
-      const padX = clamp(4, 14, Math.round(labelFontSize * 0.72));
-      const lineH = Math.ceil(labelFontSize * 1.2);
-      const singleLineMinRowH = lineH + padY * 2 + 2;
+    const baseLabelFontSize = roundHalf(
+      clamp(
+        8.5,
+        18,
+        Math.min(
+          usableRowH * (stackedMode ? 0.48 : 0.66),
+          cellWidth * 0.068
+        ) * tightScale
+      )
+    );
+    const baseDetailFontSize = roundHalf(
+      clamp(7.5, 13, baseLabelFontSize * 0.82)
+    );
+    const rankFontSize = roundHalf(
+      clamp(8, 15, baseLabelFontSize * 0.92)
+    );
+    const rankBadgeWidth =
+      Math.ceil((totalSlots >= 100 ? 4 : 3) * rankFontSize * 0.68) + 8;
+    const avatarSize = Math.round(
+      clamp(12, 22, Math.min(rowHeight - padY * 2, baseLabelFontSize * 1.25))
+    );
 
-      const compactMode = maxRowHeight < 30 || cellWidth < 135;
-      const showAvatar = cellWidth >= 112;
-      const showDetail =
-        hasAnyDetail && maxRowHeight >= 38 && cellWidth >= 195 && !compactMode;
-      const singleLineLabel =
-        maxRowHeight < lineH * 2 + padY * 2 + 2 || cols >= 5 || tightness > 0;
+    const totalUsedW = cols * cellWidth + Math.max(0, cols - 1) * gapX;
+    const totalUsedH = rows * rowHeight + Math.max(0, rows - 1) * gapY;
+    const fitsWithoutClipping = totalUsedW <= innerW && totalUsedH <= innerH;
 
-      const badgeReserve =
-        (cols >= 7 ? 26 : 36) +
-        (showAvatar ? 24 : 0) +
-        (cols >= 7 ? 28 : 44) +
-        padX * 2;
-      const textWidth = Math.max(24, cellWidth - badgeReserve);
+    if (!fitsWithoutClipping) continue;
 
-      let neededRowHeight = singleLineMinRowH;
-      if (!singleLineLabel) {
-        let maxLines = 1;
-        for (const entry of input.entries) {
-          const lines = Math.min(
-            2,
-            estimateSingleRowWrappedLines(entry.label, textWidth, labelFontSize)
-          );
-          if (lines > maxLines) maxLines = lines;
-        }
-        const detailExtra = showDetail ? Math.ceil(metaFontSize * 1.2) + 2 : 0;
-        neededRowHeight =
-          Math.max(1, maxLines) * lineH + detailExtra + padY * 2 + 2;
-      }
+    const emptyRemainder = cols * rows - totalSlots;
+    const narrowPenalty = cellWidth < 210 ? (210 - cellWidth) * 14 : 0;
+    const excessiveColsPenalty =
+      cols > 5 && totalSlots <= 100 ? (cols - 5) * 3200 : 0;
+    const evenGridBonus = emptyRemainder === 0 ? 500 : 0;
+    const stackedBonus = stackedMode ? 90 : 0;
 
-      const fits = neededRowHeight <= maxRowHeight;
-      const totalUsedHeight =
-        rows * maxRowHeight + Math.max(0, rows - 1) * gapY;
-      const totalUsedWidth =
-        cols * cellWidth + Math.max(0, cols - 1) * gapX;
+    const score =
+      baseLabelFontSize * 900 +
+      Math.min(cellWidth, 380) * 3.5 +
+      rowHeight * 14 +
+      evenGridBonus +
+      stackedBonus -
+      emptyRemainder * 35 -
+      narrowPenalty -
+      excessiveColsPenalty;
 
-      const rowHeight = fits
-        ? Math.min(maxRowHeight, Math.max(neededRowHeight, Math.min(64, maxRowHeight)))
-        : maxRowHeight;
-
-      const candidateLayout: Top100GridLayout = {
+    if (score > bestScore) {
+      bestScore = score;
+      bestLayout = {
         columns: cols,
         rows,
         gapX,
@@ -185,77 +187,152 @@ export function computeTop100GridLayout(
         rowHeight,
         padX,
         padY,
+        rankBadgeWidth,
         rankFontSize,
-        labelFontSize,
-        metaFontSize,
-        showDetail,
-        showAvatar,
-        singleLineLabel,
-        compactMode,
-        fitsWithoutClipping:
-          fits && totalUsedWidth <= innerW && totalUsedHeight <= innerH
+        baseLabelFontSize,
+        baseDetailFontSize,
+        avatarSize,
+        stackedMode,
+        fitsWithoutClipping: true
       };
-
-      if (candidateLayout.fitsWithoutClipping) {
-        const emptySlots = cols * rows - count;
-        const skinnyPenalty =
-          cols > 1 && cellWidth < 150 ? (150 - cellWidth) * 3 : 0;
-        const multiColBonus =
-          count >= 12 && cols >= 2 && rowHeight >= 24 ? 120 : 0;
-        const wrapBonus = singleLineLabel ? 0 : 40;
-        const score =
-          labelFontSize * 1000 +
-          rowHeight * 8 -
-          emptySlots * 20 -
-          skinnyPenalty +
-          multiColBonus +
-          wrapBonus;
-
-        if (score > bestScore) {
-          bestScore = score;
-          bestFitting = candidateLayout;
-        }
-        // Largest fitting font found for this column count
-        break;
-      }
-
-      const overflowRatio = neededRowHeight / Math.max(1, maxRowHeight);
-      if (overflowRatio < bestFallbackOverflow) {
-        bestFallbackOverflow = overflowRatio;
-        bestFallback = candidateLayout;
-      }
     }
   }
 
-  if (bestFitting) return bestFitting;
-  if (bestFallback) return bestFallback;
+  if (bestLayout) return bestLayout;
 
-  const fallbackCols = Math.min(count, Math.max(1, maxCols));
-  const fallbackRows = Math.ceil(count / fallbackCols);
+  // Ultra-compact viewport fallback: guarantee equal cells never exceed innerW x innerH
+  const fallbackCols = Math.min(totalSlots, Math.max(1, maxCols));
+  const fallbackRows = Math.ceil(totalSlots / fallbackCols);
   const gapX = fallbackCols > 1 ? 4 : 0;
   const gapY = fallbackRows > 1 ? 2 : 0;
+  const cellWidth = Math.max(
+    110,
+    Math.floor((innerW - gapX * (fallbackCols - 1)) / fallbackCols)
+  );
+  const rowHeight = Math.max(
+    12,
+    Math.floor((innerH - gapY * (fallbackRows - 1)) / fallbackRows)
+  );
+
   return {
     columns: fallbackCols,
     rows: fallbackRows,
     gapX,
     gapY,
-    cellWidth: Math.max(
-      40,
-      Math.floor((innerW - gapX * (fallbackCols - 1)) / fallbackCols)
-    ),
-    rowHeight: Math.max(
-      14,
-      Math.floor((innerH - gapY * (fallbackRows - 1)) / fallbackRows)
-    ),
-    padX: 4,
+    cellWidth,
+    rowHeight,
+    padX: 5,
     padY: 1,
-    rankFontSize: 7.5,
-    labelFontSize: 8,
-    metaFontSize: 7,
-    showDetail: false,
-    showAvatar: false,
-    singleLineLabel: true,
-    compactMode: true,
+    rankBadgeWidth: 30,
+    rankFontSize: 8,
+    baseLabelFontSize: 8.5,
+    baseDetailFontSize: 7.5,
+    avatarSize: 12,
+    stackedMode: false,
     fitsWithoutClipping: true
+  };
+}
+
+/**
+ * Computes per-slot font sizes and inline/2-line layout so long names and
+ * additional info scale cleanly into the slot without ellipsis truncation.
+ */
+export function computeTop100SlotTypography(
+  input: Top100SlotTypographyInput
+): Top100SlotTypography {
+  const safeWidth = Math.max(40, input.availableTextWidth);
+  const usableH = Math.max(10, input.rowHeight - input.padY * 2 - 2);
+  const cleanDetail = input.detail?.trim() ?? '';
+  const hasDetail = cleanDetail.length > 0;
+
+  if (input.stackedMode && hasDetail) {
+    let labelSize = input.baseLabelFontSize;
+    while (
+      labelSize > 7 &&
+      estimateTop100TextWidth(input.label, labelSize, true) > safeWidth
+    ) {
+      labelSize = roundHalf(labelSize - 0.5);
+    }
+
+    let detailSize = input.baseDetailFontSize;
+    while (
+      detailSize > 6.5 &&
+      estimateTop100TextWidth(cleanDetail, detailSize, false) > safeWidth
+    ) {
+      detailSize = roundHalf(detailSize - 0.5);
+    }
+
+    const canWrapTwoLabelLines =
+      usableH >= labelSize * 2.2 + detailSize * 1.15 + 2;
+
+    return {
+      labelFontSize: labelSize,
+      detailFontSize: detailSize,
+      useTwoLines: true,
+      labelLineClamp: canWrapTwoLabelLines ? 2 : 1
+    };
+  }
+
+  // Inline layout (`Name` or `Name · Detail` on 1 line) unless 2 lines fit cleanly
+  let labelSize = input.baseLabelFontSize;
+  let detailSize = input.baseDetailFontSize;
+
+  const fitsInlineAt = (lSize: number, dSize: number): boolean => {
+    const labelW = estimateTop100TextWidth(input.label, lSize, true);
+    if (!hasDetail) return labelW <= safeWidth;
+    const sepW = estimateTop100TextWidth(' · ', dSize, false);
+    const detailW = estimateTop100TextWidth(cleanDetail, dSize, false);
+    return labelW + sepW + detailW <= safeWidth;
+  };
+
+  if (fitsInlineAt(labelSize, detailSize)) {
+    return {
+      labelFontSize: labelSize,
+      detailFontSize: detailSize,
+      useTwoLines: false,
+      labelLineClamp: 1
+    };
+  }
+
+  // If tall enough for a compact 2-line split, use 2 lines before shrinking below 9px
+  if (hasDetail && usableH >= 21) {
+    let stackedLabel = Math.min(labelSize, roundHalf(usableH * 0.48));
+    let stackedDetail = Math.min(detailSize, roundHalf(usableH * 0.38));
+    while (
+      stackedLabel > 7 &&
+      estimateTop100TextWidth(input.label, stackedLabel, true) > safeWidth
+    ) {
+      stackedLabel = roundHalf(stackedLabel - 0.5);
+    }
+    while (
+      stackedDetail > 6.5 &&
+      estimateTop100TextWidth(cleanDetail, stackedDetail, false) > safeWidth
+    ) {
+      stackedDetail = roundHalf(stackedDetail - 0.5);
+    }
+    if (
+      estimateTop100TextWidth(input.label, stackedLabel, true) <= safeWidth &&
+      estimateTop100TextWidth(cleanDetail, stackedDetail, false) <= safeWidth
+    ) {
+      return {
+        labelFontSize: stackedLabel,
+        detailFontSize: stackedDetail,
+        useTwoLines: true,
+        labelLineClamp: 1
+      };
+    }
+  }
+
+  // Otherwise proportionally shrink single-line inline font down to 6.5px
+  while (labelSize > 6.5 && !fitsInlineAt(labelSize, detailSize)) {
+    labelSize = roundHalf(labelSize - 0.5);
+    detailSize = roundHalf(Math.max(6, labelSize * 0.85));
+  }
+
+  return {
+    labelFontSize: labelSize,
+    detailFontSize: detailSize,
+    useTwoLines: false,
+    labelLineClamp: 1
   };
 }

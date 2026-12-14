@@ -471,7 +471,7 @@ export const Top100Moderator: React.FC<Props> = ({ session }) => {
 
                     <div className="mt-1.5 min-w-0">
                       <p className="truncate text-xs font-bold text-white">
-                        {entry.label}
+                        {entry.label.trim() || `(Platz #${entry.rank} – leer)`}
                       </p>
                       {entry.detail && (
                         <p className="truncate text-[10px] text-slate-400">

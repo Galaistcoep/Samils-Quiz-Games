@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowUpDown,
   Copy,
   Download,
@@ -316,7 +317,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
             {filtered.map((q) => (
               <div
                 key={q.id}
-                className="group flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-800/90 bg-slate-900/70 transition hover:border-slate-700"
+                className={`group flex flex-col justify-between overflow-hidden rounded-2xl border transition ${
+                  q.isComplete
+                    ? 'border-slate-800/90 bg-slate-900/70 hover:border-slate-700'
+                    : 'border-amber-500/45 bg-slate-900/75 hover:border-amber-400/70'
+                }`}
               >
                 <div>
                   {q.coverMedia && q.coverMedia.mediaType === 'image' && (
@@ -330,14 +335,25 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   )}
                   <div className="p-5">
                     <div className="mb-2.5 flex items-center justify-between gap-2">
-                      <span
-                        className={`rounded-lg border px-2.5 py-0.5 text-[11px] font-bold ${modeBadgeStyle(
-                          q.gameMode
-                        )}`}
-                      >
-                        {GAME_MODE_LABELS[q.gameMode]}
-                      </span>
-                      <span className="text-xs text-slate-500">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`rounded-lg border px-2.5 py-0.5 text-[11px] font-bold ${modeBadgeStyle(
+                            q.gameMode
+                          )}`}
+                        >
+                          {GAME_MODE_LABELS[q.gameMode]}
+                        </span>
+                        {!q.isComplete && (
+                          <span
+                            title={q.missingFieldIssues.join(' • ')}
+                            className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[11px] font-bold text-amber-300"
+                          >
+                            <AlertTriangle className="h-3 w-3" />
+                            Entwurf • {q.missingFieldsCount} offen
+                          </span>
+                        )}
+                      </div>
+                      <span className="shrink-0 text-xs text-slate-500">
                         {q.questionCount}{' '}
                         {q.gameMode === 'scale'
                           ? 'Optionen'
@@ -352,6 +368,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     <h3 className="line-clamp-1 text-lg font-bold text-white">
                       {q.title}
                     </h3>
+                    {!q.isComplete && q.missingFieldIssues.length > 0 && (
+                      <p className="mt-1 line-clamp-1 text-[11px] font-medium text-amber-300/90">
+                        Fehlt noch: {q.missingFieldIssues.join(' • ')}
+                      </p>
+                    )}
                     {q.description && (
                       <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-slate-400">
                         {q.description}

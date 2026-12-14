@@ -1,13 +1,16 @@
-import React, { useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Anchor,
   ArrowLeft,
   ArrowUpDown,
+  CheckCircle2,
   Plus,
   Save,
   Trash2
 } from 'lucide-react';
 import {
+  analyzeQuizCompleteness,
   type MediaAssetRef,
   type QuizDocument,
   type ScaleItem,
@@ -16,6 +19,10 @@ import {
   formatScaleValue
 } from '@shared/schema';
 import { MediaPicker } from '../../components/media/MediaPicker';
+import {
+  UnsavedChangesModal,
+  serializeEditorSnapshot
+} from '../../components/UnsavedChangesModal';
 
 function uid(): string {
   return crypto.randomUUID();
@@ -178,6 +185,31 @@ export const ScaleEditor: React.FC<ScaleEditorProps> = ({
     });
   };
 
+  const completeness = useMemo(() => analyzeQuizCompleteness(data), [data]);
+  const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
+
+  const currentSnapshot = useMemo(
+    () =>
+      serializeEditorSnapshot({
+        title,
+        description,
+        author,
+        coverMediaId: coverMedia?.id ?? null,
+        data
+      }),
+    [title, description, author, coverMedia?.id, data]
+  );
+  const initialSnapshotRef = useRef<string>(currentSnapshot);
+  const hasUnsavedChanges = currentSnapshot !== initialSnapshotRef.current;
+
+  const handleCancelClick = (): void => {
+    if (hasUnsavedChanges) {
+      setShowLeaveConfirm(true);
+    } else {
+      onCancel();
+    }
+  };
+
   const handleSave = async (): Promise<void> => {
     setError(null);
     if (!title.trim()) {
@@ -185,25 +217,16 @@ export const ScaleEditor: React.FC<ScaleEditorProps> = ({
       return;
     }
 
-    for (const r of data.rounds) {
-      if (!r.title.trim() || !r.topLabel.trim() || !r.bottomLabel.trim()) {
-        setError('Jede Skala benötigt Titel sowie Oben-/Unten-Beschriftungen.');
-        setActiveRoundId(r.id);
-        return;
-      }
-      if (r.items.length < 2) {
-        setError(`Skala „${r.title}“ benötigt mindestens 2 Optionen.`);
-        setActiveRoundId(r.id);
-        return;
-      }
-      for (const it of r.items) {
-        if (!it.label.trim() || Number.isNaN(it.numericValue)) {
-          setError(`Bitte alle Optionsnamen und Zahlenwerte in „${r.title}“ ausfüllen.`);
-          setActiveRoundId(r.id);
-          return;
-        }
-      }
-    }
+    const sanitizedData: ScaleQuizData = {
+      ...data,
+      rounds: data.rounds.map((r) => ({
+        ...r,
+        items: r.items.map((it) => ({
+          ...it,
+          numericValue: Number.isFinite(it.numericValue) ? it.numericValue : 0
+        }))
+      }))
+    };
 
     setSaving(true);
     try {
@@ -213,7 +236,7 @@ export const ScaleEditor: React.FC<ScaleEditorProps> = ({
         description: description.trim(),
         author: author.trim(),
         coverMediaId: coverMedia?.id ?? null,
-        config: data
+        config: sanitizedData
       });
       onSaved(saved);
     } catch (err) {
@@ -229,10 +252,10 @@ export const ScaleEditor: React.FC<ScaleEditorProps> = ({
 
   return (
     <div className="flex h-full flex-col bg-slate-950">
-      <header className="flex items-center justify-between border-b border-slate-800 bg-slate-900/80 px-6 py-3.5">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-900/80 px-6 py-3.5">
         <div className="flex items-center gap-3">
           <button
-            onClick={onCancel}
+            onClick={handleCancelClick}
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700"
           >
             <ArrowLeft className="h-4 w-4" />
@@ -248,15 +271,46 @@ export const ScaleEditor: React.FC<ScaleEditorProps> = ({
           </div>
         </div>
 
-        <button
-          onClick={() => void handleSave()}
-          disabled={saving}
-          className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2 text-xs font-bold text-white shadow-lg shadow-emerald-600/25 hover:bg-emerald-500 disabled:opacity-50"
-        >
-          <Save className="h-4 w-4" />
-          {saving ? 'Speichert…' : 'Quiz speichern'}
-        </button>
+        <div className="flex items-center gap-2.5">
+          {completeness.isComplete ? (
+            <span className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/15 px-3 py-1.5 text-xs font-bold text-emerald-300">
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              Vollständig
+            </span>
+          ) : (
+            <span
+              title={completeness.issues.join(' • ')}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-bold text-amber-300"
+            >
+              <AlertTriangle className="h-3.5 w-3.5" />
+              Entwurf • {completeness.missingFieldsCount} offen
+            </span>
+          )}
+
+          <button
+            onClick={() => void handleSave()}
+            disabled={saving}
+            className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2 text-xs font-bold text-white shadow-lg shadow-emerald-600/25 hover:bg-emerald-500 disabled:opacity-50"
+          >
+            <Save className="h-4 w-4" />
+            {saving
+              ? 'Speichert…'
+              : completeness.isComplete
+                ? 'Quiz speichern'
+                : 'Entwurf speichern'}
+          </button>
+        </div>
       </header>
+
+      {!completeness.isComplete && (
+        <div className="flex items-center gap-2 border-b border-amber-500/25 bg-amber-950/35 px-6 py-2 text-xs text-amber-200">
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+          <span>
+            Noch unvollständig ({completeness.issues.join(' • ')}) — kann jederzeit als
+            Entwurf gespeichert und getestet werden.
+          </span>
+        </div>
+      )}
 
       {error && (
         <div className="border-b border-rose-500/30 bg-rose-950/60 px-6 py-2.5 text-xs font-medium text-rose-200">
@@ -576,7 +630,11 @@ export const ScaleEditor: React.FC<ScaleEditorProps> = ({
                           }))
                         }
                         placeholder="Bezeichnung (z. B. Mount Everest)"
-                        className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-sm text-white sm:col-span-5"
+                        className={`rounded-lg border bg-slate-900 px-3 py-1.5 text-sm text-white sm:col-span-5 ${
+                          item.label.trim()
+                            ? 'border-slate-700'
+                            : 'border-amber-500/60'
+                        }`}
                       />
                       <input
                         type="number"
@@ -693,6 +751,20 @@ export const ScaleEditor: React.FC<ScaleEditorProps> = ({
           )}
         </div>
       </div>
+
+      <UnsavedChangesModal
+        open={showLeaveConfirm}
+        saving={saving}
+        onStay={() => setShowLeaveConfirm(false)}
+        onDiscard={() => {
+          setShowLeaveConfirm(false);
+          onCancel();
+        }}
+        onSaveAndLeave={() => {
+          setShowLeaveConfirm(false);
+          void handleSave();
+        }}
+      />
     </div>
   );
 };

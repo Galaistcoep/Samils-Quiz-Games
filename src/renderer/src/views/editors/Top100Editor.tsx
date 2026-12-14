@@ -1,9 +1,11 @@
-import React, { useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowLeft,
   ArrowUp,
   ArrowUpDown,
+  CheckCircle2,
   ClipboardPaste,
   Copy,
   ListOrdered,
@@ -11,14 +13,19 @@ import {
   Save,
   Trash2
 } from 'lucide-react';
-import type {
-  MediaAssetRef,
-  QuizDocument,
-  Top100Entry,
-  Top100List,
-  Top100QuizData
+import {
+  analyzeQuizCompleteness,
+  type MediaAssetRef,
+  type QuizDocument,
+  type Top100Entry,
+  type Top100List,
+  type Top100QuizData
 } from '@shared/schema';
 import { MediaPicker } from '../../components/media/MediaPicker';
+import {
+  UnsavedChangesModal,
+  serializeEditorSnapshot
+} from '../../components/UnsavedChangesModal';
 import { calculateTop100Points } from '../../engine/top100-engine';
 
 function uid(): string {
@@ -176,6 +183,31 @@ export const Top100Editor: React.FC<Top100EditorProps> = ({
     });
   };
 
+  const completeness = useMemo(() => analyzeQuizCompleteness(data), [data]);
+  const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
+
+  const currentSnapshot = useMemo(
+    () =>
+      serializeEditorSnapshot({
+        title,
+        description,
+        author,
+        coverMediaId: coverMedia?.id ?? null,
+        data
+      }),
+    [title, description, author, coverMedia?.id, data]
+  );
+  const initialSnapshotRef = useRef<string>(currentSnapshot);
+  const hasUnsavedChanges = currentSnapshot !== initialSnapshotRef.current;
+
+  const handleCancelClick = (): void => {
+    if (hasUnsavedChanges) {
+      setShowLeaveConfirm(true);
+    } else {
+      onCancel();
+    }
+  };
+
   const padTo100 = (listId: string): void => {
     updateList(listId, (list) => {
       if (list.items.length >= 100) return list;
@@ -184,7 +216,7 @@ export const Top100Editor: React.FC<Top100EditorProps> = ({
         padded.push({
           id: uid(),
           rank: padded.length + 1,
-          label: `Platz ${padded.length + 1}`
+          label: ''
         });
       }
       return { ...list, items: renumberItems(padded) };
@@ -248,47 +280,29 @@ export const Top100Editor: React.FC<Top100EditorProps> = ({
       return;
     }
 
-    const sanitizedLists: Top100List[] = [];
-    for (const list of data.lists) {
-      if (!list.title.trim()) {
-        setError('Jede Top-100-Liste benötigt einen Titel.');
-        setActiveListId(list.id);
-        return;
-      }
-      if (list.items.length === 0 || list.items.length > 100) {
-        setError(`Liste „${list.title}“ muss 1 bis 100 Einträge enthalten.`);
-        setActiveListId(list.id);
-        return;
-      }
-      const normalizedItems: Top100Entry[] = [];
-      for (let i = 0; i < list.items.length; i += 1) {
-        const it = list.items[i];
-        if (!it.label.trim()) {
-          setError(
-            `Bitte Eintrag #${i + 1} in Liste „${list.title}“ ausfüllen.`
-          );
-          setActiveListId(list.id);
-          return;
-        }
-        const cleanAliases = (it.aliases ?? [])
-          .map((a) => a.trim())
-          .filter((a) => a.length > 0);
-        normalizedItems.push({
-          id: it.id,
-          rank: i + 1,
-          label: it.label.trim(),
-          ...(it.detail?.trim() ? { detail: it.detail.trim() } : {}),
-          ...(cleanAliases.length > 0 ? { aliases: cleanAliases } : {})
+    const sanitizedLists: Top100List[] = data.lists.map((list) => {
+      const normalizedItems: Top100Entry[] = list.items
+        .slice(0, 100)
+        .map((it, i) => {
+          const cleanAliases = (it.aliases ?? [])
+            .map((a) => a.trim())
+            .filter((a) => a.length > 0);
+          return {
+            id: it.id,
+            rank: i + 1,
+            label: it.label.trim(),
+            ...(it.detail?.trim() ? { detail: it.detail.trim() } : {}),
+            ...(cleanAliases.length > 0 ? { aliases: cleanAliases } : {})
+          };
         });
-      }
-      sanitizedLists.push({
+      return {
         id: list.id,
         title: list.title.trim(),
         ...(list.subtitle?.trim() ? { subtitle: list.subtitle.trim() } : {}),
         reversePoints: list.reversePoints,
         items: normalizedItems
-      });
-    }
+      };
+    });
 
     setSaving(true);
     try {
@@ -324,10 +338,10 @@ export const Top100Editor: React.FC<Top100EditorProps> = ({
 
   return (
     <div className="flex h-full flex-col bg-slate-950">
-      <header className="flex items-center justify-between border-b border-slate-800 bg-slate-900/80 px-6 py-3.5">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-900/80 px-6 py-3.5">
         <div className="flex items-center gap-3">
           <button
-            onClick={onCancel}
+            onClick={handleCancelClick}
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700"
           >
             <ArrowLeft className="h-4 w-4" />
@@ -343,15 +357,46 @@ export const Top100Editor: React.FC<Top100EditorProps> = ({
           </div>
         </div>
 
-        <button
-          onClick={() => void handleSave()}
-          disabled={saving}
-          className="inline-flex items-center gap-2 rounded-xl bg-amber-600 px-5 py-2 text-xs font-bold text-white shadow-lg shadow-amber-600/25 hover:bg-amber-500 disabled:opacity-50"
-        >
-          <Save className="h-4 w-4" />
-          {saving ? 'Speichere…' : 'Quiz speichern'}
-        </button>
+        <div className="flex items-center gap-2.5">
+          {completeness.isComplete ? (
+            <span className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/15 px-3 py-1.5 text-xs font-bold text-emerald-300">
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              Vollständig
+            </span>
+          ) : (
+            <span
+              title={completeness.issues.join(' • ')}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-bold text-amber-300"
+            >
+              <AlertTriangle className="h-3.5 w-3.5" />
+              Entwurf • {completeness.missingFieldsCount} offen
+            </span>
+          )}
+
+          <button
+            onClick={() => void handleSave()}
+            disabled={saving}
+            className="inline-flex items-center gap-2 rounded-xl bg-amber-600 px-5 py-2 text-xs font-bold text-white shadow-lg shadow-amber-600/25 hover:bg-amber-500 disabled:opacity-50"
+          >
+            <Save className="h-4 w-4" />
+            {saving
+              ? 'Speichere…'
+              : completeness.isComplete
+                ? 'Quiz speichern'
+                : 'Entwurf speichern'}
+          </button>
+        </div>
       </header>
+
+      {!completeness.isComplete && (
+        <div className="flex items-center gap-2 border-b border-amber-500/25 bg-amber-950/35 px-6 py-2 text-xs text-amber-200">
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+          <span>
+            Noch unvollständig ({completeness.issues.join(' • ')}) — kann jederzeit als
+            Entwurf gespeichert und getestet werden.
+          </span>
+        </div>
+      )}
 
       {error && (
         <div className="border-b border-rose-500/30 bg-rose-950/60 px-6 py-2.5 text-xs font-semibold text-rose-200">
@@ -465,6 +510,10 @@ export const Top100Editor: React.FC<Top100EditorProps> = ({
             <div className="space-y-1.5">
               {data.lists.map((lst, idx) => {
                 const isSelected = lst.id === activeList?.id;
+                const missingCount =
+                  (lst.title.trim() ? 0 : 1) +
+                  (lst.items.length === 0 ? 1 : 0) +
+                  lst.items.filter((it) => !it.label.trim()).length;
                 return (
                   <div
                     key={lst.id}
@@ -482,7 +531,7 @@ export const Top100Editor: React.FC<Top100EditorProps> = ({
                       <p className="truncate text-xs font-bold text-white">
                         {idx + 1}. {lst.title || 'Unbenannt'}
                       </p>
-                      <div className="mt-1 flex items-center gap-1.5 text-[10px]">
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px]">
                         <span className="text-slate-400">
                           {lst.items.length}/100 Einträge
                         </span>
@@ -495,8 +544,13 @@ export const Top100Editor: React.FC<Top100EditorProps> = ({
                         >
                           {lst.reversePoints
                             ? '#1 = 1 Pkt.'
-                            : `#1 = ${lst.items.length} Pkt.`}
+                            : `#1 = ${Math.max(1, lst.items.length)} Pkt.`}
                         </span>
+                        {missingCount > 0 && (
+                          <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-bold text-amber-300">
+                            {missingCount} offen
+                          </span>
+                        )}
                       </div>
                     </button>
 
@@ -737,7 +791,11 @@ export const Top100Editor: React.FC<Top100EditorProps> = ({
                             }))
                           }
                           placeholder={`Name auf Platz ${idx + 1}`}
-                          className="min-w-[160px] flex-[2] rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-white placeholder-slate-500 focus:border-amber-500 focus:outline-none"
+                          className={`min-w-[160px] flex-[2] rounded-lg border bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-white placeholder-slate-500 focus:border-amber-500 focus:outline-none ${
+                            item.label.trim()
+                              ? 'border-slate-700'
+                              : 'border-amber-500/60'
+                          }`}
                         />
 
                         <input
@@ -804,6 +862,20 @@ export const Top100Editor: React.FC<Top100EditorProps> = ({
           </main>
         )}
       </div>
+
+      <UnsavedChangesModal
+        open={showLeaveConfirm}
+        saving={saving}
+        onStay={() => setShowLeaveConfirm(false)}
+        onDiscard={() => {
+          setShowLeaveConfirm(false);
+          onCancel();
+        }}
+        onSaveAndLeave={() => {
+          setShowLeaveConfirm(false);
+          void handleSave();
+        }}
+      />
     </div>
   );
 };

@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
+  CheckCircle2,
   Film,
   Flame,
   ImageIcon,
@@ -10,15 +12,20 @@ import {
   Save,
   Trash2
 } from 'lucide-react';
-import type {
-  JeopardyBoard,
-  JeopardyCategory,
-  JeopardyClue,
-  JeopardyQuizData,
-  MediaAssetRef,
-  QuizDocument
+import {
+  analyzeQuizCompleteness,
+  type JeopardyBoard,
+  type JeopardyCategory,
+  type JeopardyClue,
+  type JeopardyQuizData,
+  type MediaAssetRef,
+  type QuizDocument
 } from '@shared/schema';
 import { MediaPicker } from '../../components/media/MediaPicker';
+import {
+  UnsavedChangesModal,
+  serializeEditorSnapshot
+} from '../../components/UnsavedChangesModal';
 
 function uid(): string {
   return crypto.randomUUID();
@@ -116,6 +123,32 @@ export const JeopardyEditor: React.FC<JeopardyEditorProps> = ({
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
+  const [expandedSecondMediaIds, setExpandedSecondMediaIds] = useState<
+    Record<string, boolean>
+  >({});
+
+  const currentSnapshot = useMemo(
+    () =>
+      serializeEditorSnapshot({
+        title,
+        description,
+        author,
+        coverMediaId: coverMedia?.id ?? null,
+        data
+      }),
+    [title, description, author, coverMedia?.id, data]
+  );
+  const initialSnapshotRef = useRef<string>(currentSnapshot);
+  const hasUnsavedChanges = currentSnapshot !== initialSnapshotRef.current;
+
+  const handleCancelClick = (): void => {
+    if (hasUnsavedChanges) {
+      setShowLeaveConfirm(true);
+    } else {
+      onCancel();
+    }
+  };
 
   const registerMedia = (asset: MediaAssetRef | null): string | null => {
     if (!asset) return null;
@@ -241,35 +274,13 @@ export const JeopardyEditor: React.FC<JeopardyEditorProps> = ({
     }
   };
 
+  const completeness = useMemo(() => analyzeQuizCompleteness(data), [data]);
+
   const handleSave = async (): Promise<void> => {
     setError(null);
     if (!title.trim()) {
       setError('Bitte gib einen Titel für das Quiz ein.');
       return;
-    }
-
-    for (let bIdx = 0; bIdx < data.boards.length; bIdx++) {
-      const board = data.boards[bIdx];
-      for (const cat of board.categories) {
-        if (!cat.name.trim()) {
-          setError(`${board.title}: Jede Kategorie benötigt einen Namen.`);
-          handleSelectBoard(bIdx);
-          return;
-        }
-        for (const cl of cat.clues) {
-          if (
-            (!cl.promptText.trim() && !cl.promptMediaId) ||
-            (!cl.answerText.trim() && !cl.answerMediaId)
-          ) {
-            setError(
-              `${board.title} → Feld (${cat.name} • ${cl.points}) benötigt einen Hinweis (Text oder Medium) und eine Antwort (Text oder Medium).`
-            );
-            setActiveBoardIndex(bIdx);
-            setSelectedCell({ catId: cat.id, clueId: cl.id });
-            return;
-          }
-        }
-      }
     }
 
     setSaving(true);
@@ -292,10 +303,10 @@ export const JeopardyEditor: React.FC<JeopardyEditorProps> = ({
 
   return (
     <div className="flex h-full flex-col bg-slate-950">
-      <header className="flex items-center justify-between border-b border-slate-800 bg-slate-900/80 px-6 py-3.5">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-900/80 px-6 py-3.5">
         <div className="flex items-center gap-3">
           <button
-            onClick={onCancel}
+            onClick={handleCancelClick}
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700"
           >
             <ArrowLeft className="h-4 w-4" />
@@ -311,15 +322,46 @@ export const JeopardyEditor: React.FC<JeopardyEditorProps> = ({
           </div>
         </div>
 
-        <button
-          onClick={() => void handleSave()}
-          disabled={saving}
-          className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2 text-xs font-bold text-white shadow-lg shadow-indigo-600/25 hover:bg-indigo-500 disabled:opacity-50"
-        >
-          <Save className="h-4 w-4" />
-          {saving ? 'Speichert…' : 'Quiz speichern'}
-        </button>
+        <div className="flex items-center gap-2.5">
+          {completeness.isComplete ? (
+            <span className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/15 px-3 py-1.5 text-xs font-bold text-emerald-300">
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              Vollständig
+            </span>
+          ) : (
+            <span
+              title={completeness.issues.join(' • ')}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-bold text-amber-300"
+            >
+              <AlertTriangle className="h-3.5 w-3.5" />
+              Entwurf • {completeness.missingFieldsCount} offen
+            </span>
+          )}
+
+          <button
+            onClick={() => void handleSave()}
+            disabled={saving}
+            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2 text-xs font-bold text-white shadow-lg shadow-indigo-600/25 hover:bg-indigo-500 disabled:opacity-50"
+          >
+            <Save className="h-4 w-4" />
+            {saving
+              ? 'Speichert…'
+              : completeness.isComplete
+                ? 'Quiz speichern'
+                : 'Entwurf speichern'}
+          </button>
+        </div>
       </header>
+
+      {!completeness.isComplete && (
+        <div className="flex items-center gap-2 border-b border-amber-500/25 bg-amber-950/35 px-6 py-2 text-xs text-amber-200">
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+          <span>
+            Noch unvollständig ({completeness.issues.join(' • ')}) — kann jederzeit als
+            Entwurf gespeichert und getestet werden.
+          </span>
+        </div>
+      )}
 
       {error && (
         <div className="border-b border-rose-500/30 bg-rose-950/60 px-6 py-2.5 text-xs font-medium text-rose-200">
@@ -480,6 +522,7 @@ export const JeopardyEditor: React.FC<JeopardyEditorProps> = ({
                   <div className="flex items-center gap-1">
                     <input
                       type="text"
+                      placeholder="Kategorie-Name…"
                       value={cat.name}
                       onChange={(e) =>
                         updateCurrentBoard((board) => ({
@@ -489,7 +532,9 @@ export const JeopardyEditor: React.FC<JeopardyEditorProps> = ({
                           )
                         }))
                       }
-                      className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-center text-xs font-bold text-indigo-200 focus:border-indigo-400 focus:outline-none"
+                      className={`w-full rounded-lg border bg-slate-950 px-2.5 py-1.5 text-center text-xs font-bold text-indigo-200 focus:border-indigo-400 focus:outline-none ${
+                        cat.name.trim() ? 'border-slate-700' : 'border-amber-500/60'
+                      }`}
                     />
                     {currentBoard.categories.length > 1 && (
                       <button
@@ -508,10 +553,15 @@ export const JeopardyEditor: React.FC<JeopardyEditorProps> = ({
                       selectedCell?.catId === cat.id &&
                       selectedCell?.clueId === cl.id;
                     const isFilled =
-                      (Boolean(cl.promptText.trim()) || Boolean(cl.promptMediaId)) &&
+                      (Boolean(cl.promptText.trim()) ||
+                        Boolean(cl.promptMediaId) ||
+                        Boolean(cl.promptMedia2Id)) &&
                       (Boolean(cl.answerText.trim()) || Boolean(cl.answerMediaId));
                     const mAsset = cl.promptMediaId
                       ? mediaMap[cl.promptMediaId]
+                      : null;
+                    const mAsset2 = cl.promptMedia2Id
+                      ? mediaMap[cl.promptMedia2Id]
                       : null;
 
                     return (
@@ -534,19 +584,30 @@ export const JeopardyEditor: React.FC<JeopardyEditorProps> = ({
                             {cl.points}
                           </span>
                           <div className="flex items-center gap-1">
-                            {mAsset?.mediaType === 'image' && (
-                              <ImageIcon className="h-3.5 w-3.5 text-emerald-400" />
-                            )}
-                            {mAsset?.mediaType === 'audio' && (
-                              <Music className="h-3.5 w-3.5 text-amber-400" />
-                            )}
-                            {mAsset?.mediaType === 'video' && (
-                              <Film className="h-3.5 w-3.5 text-sky-400" />
+                            {[mAsset, mAsset2].map((asset, idx) =>
+                              asset ? (
+                                <React.Fragment key={`${asset.id}-${idx}`}>
+                                  {asset.mediaType === 'image' && (
+                                    <ImageIcon className="h-3.5 w-3.5 text-emerald-400" />
+                                  )}
+                                  {asset.mediaType === 'audio' && (
+                                    <Music className="h-3.5 w-3.5 text-amber-400" />
+                                  )}
+                                  {asset.mediaType === 'video' && (
+                                    <Film className="h-3.5 w-3.5 text-sky-400" />
+                                  )}
+                                </React.Fragment>
+                              ) : null
                             )}
                           </div>
                         </div>
                         <p className="mt-1 line-clamp-1 text-[11px] text-slate-400">
-                          {cl.promptText || (mAsset ? mAsset.originalName : 'Noch leer…')}
+                          {cl.promptText ||
+                            (mAsset
+                              ? mAsset.originalName
+                              : mAsset2
+                                ? mAsset2.originalName
+                                : 'Noch leer…')}
                         </p>
                       </button>
                     );
@@ -642,6 +703,63 @@ export const JeopardyEditor: React.FC<JeopardyEditorProps> = ({
                 }}
               />
 
+              {Boolean(activeClue.promptMedia2Id) ||
+              expandedSecondMediaIds[activeClue.id] ? (
+                <div className="space-y-1.5 rounded-xl border border-indigo-500/25 bg-indigo-950/15 p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-300">
+                      Zweites Frage-Medium (optional)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        updateClue(activeCategory.id, activeClue.id, (cl) => ({
+                          ...cl,
+                          promptMedia2Id: null
+                        }));
+                        setExpandedSecondMediaIds((prev) => ({
+                          ...prev,
+                          [activeClue.id]: false
+                        }));
+                      }}
+                      className="text-[11px] font-semibold text-rose-300 hover:text-rose-200"
+                    >
+                      Zweites Medium entfernen
+                    </button>
+                  </div>
+                  <MediaPicker
+                    label="2. Medium (z. B. Audio + Bild kombinieren)"
+                    compact
+                    asset={
+                      activeClue.promptMedia2Id
+                        ? (mediaMap[activeClue.promptMedia2Id] ?? null)
+                        : null
+                    }
+                    onChange={(asset) => {
+                      const id = registerMedia(asset);
+                      updateClue(activeCategory.id, activeClue.id, (cl) => ({
+                        ...cl,
+                        promptMedia2Id: id
+                      }));
+                    }}
+                  />
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setExpandedSecondMediaIds((prev) => ({
+                      ...prev,
+                      [activeClue.id]: true
+                    }))
+                  }
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-indigo-500/40 bg-indigo-950/15 px-3 py-2 text-xs font-semibold text-indigo-300 transition hover:border-indigo-400 hover:bg-indigo-950/35"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Zweites Frage-Medium hinzufügen (z. B. Audio + Bild)
+                </button>
+              )}
+
               <div>
                 <label className="mb-1 block text-xs font-medium text-emerald-400">
                   Richtige Antwort (nur für Moderator bis zur Auflösung sichtbar) *
@@ -701,6 +819,20 @@ export const JeopardyEditor: React.FC<JeopardyEditorProps> = ({
           )}
         </div>
       </div>
+
+      <UnsavedChangesModal
+        open={showLeaveConfirm}
+        saving={saving}
+        onStay={() => setShowLeaveConfirm(false)}
+        onDiscard={() => {
+          setShowLeaveConfirm(false);
+          onCancel();
+        }}
+        onSaveAndLeave={() => {
+          setShowLeaveConfirm(false);
+          void handleSave();
+        }}
+      />
     </div>
   );
 };

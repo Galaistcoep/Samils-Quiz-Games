@@ -159,7 +159,7 @@ export const JeopardyModerator: React.FC<Props> = ({ session }) => {
           {currentBoard.categories.map((cat) => (
             <div key={cat.id} className="space-y-2.5">
               <div className="rounded-xl border border-indigo-500/30 bg-indigo-950/50 px-3 py-2.5 text-center text-xs font-extrabold uppercase tracking-wider text-indigo-200">
-                {cat.name}
+                {cat.name.trim() || '(Ohne Namen)'}
               </div>
 
               {cat.clues.map((cl) => {
@@ -201,7 +201,10 @@ export const JeopardyModerator: React.FC<Props> = ({ session }) => {
                       )}
                     </div>
                     <p className="mt-1 line-clamp-2 text-[11px] text-slate-400">
-                      {cl.promptText || '[Medien-Hinweis]'}
+                      {cl.promptText ||
+                        (cl.promptMediaId || cl.promptMedia2Id
+                          ? '[Medien-Hinweis]'
+                          : '(Noch leer)')}
                     </p>
                   </button>
                 );
@@ -226,6 +229,14 @@ export const JeopardyModerator: React.FC<Props> = ({ session }) => {
   const promptMedia = clue.promptMediaId
     ? (session.mediaMap[clue.promptMediaId] ?? null)
     : null;
+  const promptMedia2 = clue.promptMedia2Id
+    ? (session.mediaMap[clue.promptMedia2Id] ?? null)
+    : null;
+  const promptMediaList = [promptMedia, promptMedia2].filter(
+    (m) => m !== null
+  );
+  const promptVisuals = promptMediaList.filter((m) => m.mediaType !== 'audio');
+  const promptAudios = promptMediaList.filter((m) => m.mediaType === 'audio');
   const answerMedia = clue.answerMediaId
     ? (session.mediaMap[clue.answerMediaId] ?? null)
     : null;
@@ -305,8 +316,8 @@ export const JeopardyModerator: React.FC<Props> = ({ session }) => {
           <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3.5 sm:p-4">
             <div
               className={
-                promptMedia &&
-                promptMedia.mediaType !== 'audio' &&
+                promptVisuals.length === 1 &&
+                promptAudios.length === 0 &&
                 Boolean(clue.promptText)
                   ? 'flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between'
                   : 'space-y-2.5'
@@ -317,24 +328,62 @@ export const JeopardyModerator: React.FC<Props> = ({ session }) => {
                   Hinweis im Publikum:
                 </p>
                 <p className="mt-1 break-words text-base font-semibold text-white sm:text-lg">
-                  {clue.promptText || '(Nur Medien-Hinweis)'}
+                  {clue.promptText ||
+                    (promptMediaList.length > 0
+                      ? '(Nur Medien-Hinweis)'
+                      : '(Hinweis noch leer)')}
                 </p>
               </div>
-              {promptMedia && (
+              {promptMediaList.length > 0 && (
                 <div
                   className={
-                    promptMedia.mediaType !== 'audio' && Boolean(clue.promptText)
+                    promptVisuals.length === 1 &&
+                    promptAudios.length === 0 &&
+                    Boolean(clue.promptText)
                       ? 'flex shrink-0 justify-center sm:max-w-[46%]'
-                      : 'flex justify-center'
+                      : 'space-y-2'
                   }
                 >
-                  <StageMediaView
-                    asset={promptMedia}
-                    mutedByDefault={crowdOpen}
-                    autoPlay={false}
-                    compact
-                    maxHeightClass="max-h-[clamp(6.5rem,22vh,13rem)]"
-                  />
+                  {promptVisuals.length > 0 && (
+                    <div
+                      className={
+                        promptVisuals.length === 2
+                          ? 'grid grid-cols-2 gap-2.5'
+                          : 'flex justify-center'
+                      }
+                    >
+                      {promptVisuals.map((asset) => (
+                        <StageMediaView
+                          key={asset.id}
+                          asset={asset}
+                          mutedByDefault={crowdOpen}
+                          autoPlay={false}
+                          compact
+                          maxHeightClass="max-h-[clamp(6rem,20vh,12rem)]"
+                        />
+                      ))}
+                    </div>
+                  )}
+                  {promptAudios.length > 0 && (
+                    <div
+                      className={
+                        promptAudios.length === 2
+                          ? 'grid grid-cols-1 gap-2 sm:grid-cols-2'
+                          : 'flex justify-center'
+                      }
+                    >
+                      {promptAudios.map((asset) => (
+                        <StageMediaView
+                          key={asset.id}
+                          asset={asset}
+                          mutedByDefault={crowdOpen}
+                          autoPlay={false}
+                          compact
+                          slimAudio={promptVisuals.length > 0 || promptAudios.length > 1}
+                        />
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -368,7 +417,8 @@ export const JeopardyModerator: React.FC<Props> = ({ session }) => {
             >
               <div className="min-w-0 flex-1">
                 <p className="break-words text-lg font-extrabold text-emerald-100 sm:text-xl">
-                  {clue.answerText || '(Nur Medien-Antwort)'}
+                  {clue.answerText ||
+                    (answerMedia ? '(Nur Medien-Antwort)' : '(Antwort noch leer)')}
                 </p>
                 {clue.moderatorNotes && (
                   <p className="mt-1.5 break-words text-xs italic text-amber-200/90">

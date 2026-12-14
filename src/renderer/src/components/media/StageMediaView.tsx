@@ -11,6 +11,7 @@ interface StageMediaViewProps {
   maxHeightClass?: string;
   maxHeightPx?: number | null;
   compact?: boolean;
+  slimAudio?: boolean;
   className?: string;
   incomingCommand?: CrowdMediaCommand | null;
 }
@@ -23,6 +24,7 @@ export const StageMediaView: React.FC<StageMediaViewProps> = ({
   maxHeightClass = 'max-h-[42vh]',
   maxHeightPx = null,
   compact = false,
+  slimAudio = false,
   className = '',
   incomingCommand = null
 }) => {
@@ -99,6 +101,37 @@ export const StageMediaView: React.FC<StageMediaViewProps> = ({
   }
 
   // Audio
+  if (slimAudio) {
+    return (
+      <div
+        className={`flex max-w-full items-center gap-2.5 rounded-xl border border-indigo-500/35 bg-indigo-950/40 px-3.5 py-2 shadow-md ${className}`}
+      >
+        <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-indigo-500/25 text-indigo-300 ring-1 ring-indigo-400/40">
+          <Music className="h-3.5 w-3.5 animate-pulse" />
+        </div>
+        <div className="min-w-0 flex-1 text-left">
+          <p className="truncate text-xs font-bold text-indigo-100">
+            Audio-Hinweis
+          </p>
+          <p className="truncate text-[11px] text-slate-300">
+            {isCrowdStage ? 'Wiedergabe läuft…' : asset.originalName}
+          </p>
+        </div>
+        <audio
+          key={asset.id}
+          ref={(node) => {
+            mediaElRef.current = node;
+          }}
+          src={url}
+          autoPlay={autoPlay}
+          muted={mutedByDefault}
+          controls={!isCrowdStage}
+          className={isCrowdStage ? 'hidden' : 'h-8 max-w-[200px]'}
+        />
+      </div>
+    );
+  }
+
   return (
     <div
       className={`flex max-w-full flex-col items-center justify-center gap-2.5 rounded-2xl border border-indigo-500/30 bg-indigo-950/30 shadow-lg ${
